@@ -70,7 +70,11 @@ void main() {
 
     expect(titles, contains('Planning'));
     expect(titles, contains('Commerce'));
-    expect(titles, isNot(contains('Administration')));
+    // Phase 21 added Reports & Exports under Administration while keeping Settings excluded.
+    expect(titles, contains('Administration'));
+    final administration = sections.firstWhere((s) => s.title == 'Administration');
+    expect(administration.modules.map((m) => m.id), [EventModuleId.reports]);
+    expect(administration.modules.map((m) => m.id), isNot(contains(EventModuleId.settings)));
 
     final planning = sections.firstWhere((s) => s.title == 'Planning');
     expect(planning.modules.map((m) => m.id), contains(EventModuleId.vendors));

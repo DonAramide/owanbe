@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/admin_finance_api.dart';
@@ -7,14 +9,21 @@ import 'admin_finance_models.dart';
 final adminFinanceApiProvider = Provider<AdminFinanceApi>(
   (ref) => AdminFinanceApi(),
 );
-final adminPollTickProvider = StreamProvider.autoDispose<int>((ref) async* {
-  yield 0;
+final adminPollTickProvider = StreamProvider.autoDispose<int>((ref) {
+  final controller = StreamController<int>();
   var n = 0;
-  while (true) {
-    await Future<void>.delayed(const Duration(seconds: 15));
-    n += 1;
-    yield n;
-  }
+  controller.add(0);
+  final timer = Timer.periodic(const Duration(seconds: 15), (_) {
+    if (!controller.isClosed) {
+      n += 1;
+      controller.add(n);
+    }
+  });
+  ref.onDispose(() {
+    timer.cancel();
+    controller.close();
+  });
+  return controller.stream;
 });
 
 final adminSummaryProvider = FutureProvider.autoDispose<AdminFinanceSummary>((

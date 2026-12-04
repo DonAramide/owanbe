@@ -21,7 +21,7 @@ OwanbeUserIdentity _identity({
 
 void main() {
   group('WorkspaceLifecycle', () {
-    test('postLoginDestination always lands on Living Home hub', () {
+    test('postLoginDestination lands on Living Home hub for a returning user with an active workspace', () {
       final identity = _identity(
         lastActive: 'vendor',
         workspaces: [
@@ -31,13 +31,16 @@ void main() {
       expect(WorkspaceLifecycle.postLoginDestination(identity), ExperienceRoutes.hub);
     });
 
-    test('postLoginDestination returns hub when nothing active', () {
+    test('postLoginDestination sends a first-time account (nothing active, profile incomplete) to the universal profile', () {
       final identity = _identity(
         workspaces: [
           WorkspaceState(workspace: ExperienceWorkspace.attendee, status: WorkspaceStatus.notActivated),
         ],
       );
-      expect(WorkspaceLifecycle.postLoginDestination(identity), ExperienceRoutes.hub);
+      expect(
+        WorkspaceLifecycle.postLoginDestination(identity),
+        ExperienceRoutes.universalProfileOnboarding,
+      );
     });
 
     test('launcherDestination routes by workspace status', () {
@@ -49,7 +52,27 @@ void main() {
             status: WorkspaceStatus.active,
           ),
         ),
-        '/home',
+        '/organizer',
+      );
+      expect(
+        WorkspaceLifecycle.launcherDestination(
+          workspace: ExperienceWorkspace.attendee,
+          state: const WorkspaceState(
+            workspace: ExperienceWorkspace.attendee,
+            status: WorkspaceStatus.active,
+          ),
+        ),
+        '/attendee',
+      );
+      expect(
+        WorkspaceLifecycle.launcherDestination(
+          workspace: ExperienceWorkspace.vendor,
+          state: const WorkspaceState(
+            workspace: ExperienceWorkspace.vendor,
+            status: WorkspaceStatus.active,
+          ),
+        ),
+        '/vendor',
       );
       expect(
         WorkspaceLifecycle.launcherDestination(
@@ -60,6 +83,26 @@ void main() {
           ),
         ),
         '/vendor/onboarding',
+      );
+      expect(
+        WorkspaceLifecycle.launcherDestination(
+          workspace: ExperienceWorkspace.organizer,
+          state: const WorkspaceState(
+            workspace: ExperienceWorkspace.organizer,
+            status: WorkspaceStatus.notActivated,
+          ),
+        ),
+        '/activate/organizer',
+      );
+      expect(
+        WorkspaceLifecycle.launcherDestination(
+          workspace: ExperienceWorkspace.vendor,
+          state: const WorkspaceState(
+            workspace: ExperienceWorkspace.vendor,
+            status: WorkspaceStatus.suspended,
+          ),
+        ),
+        ExperienceRoutes.hub,
       );
     });
 

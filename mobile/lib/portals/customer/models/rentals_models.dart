@@ -105,6 +105,8 @@ class RentalBooking {
     this.deliveredAt,
     this.returnedAt,
     required this.createdAt,
+    this.buyerKind = 'organizer',
+    this.buyerVendorId,
   });
 
   final String id;
@@ -129,6 +131,8 @@ class RentalBooking {
   final String? deliveredAt;
   final String? returnedAt;
   final DateTime createdAt;
+  final String buyerKind;
+  final String? buyerVendorId;
 
   bool get isPending => status == 'pending';
   bool get isApproved => status == 'approved';
@@ -160,6 +164,8 @@ class RentalBooking {
       deliveredAt: json['deliveredAt'] as String?,
       returnedAt: json['returnedAt'] as String?,
       createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ?? DateTime.now(),
+      buyerKind: (json['buyerKind'] ?? 'organizer').toString(),
+      buyerVendorId: json['buyerVendorId']?.toString(),
     );
   }
 }

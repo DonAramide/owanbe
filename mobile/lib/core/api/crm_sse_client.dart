@@ -67,8 +67,10 @@ class CrmSseClient {
     this.onEvent,
     this.onReconnectRefresh,
     this.onLog,
-  }) : _http = httpClient ?? http.Client();
+  })  : _ownsHttpClient = httpClient == null,
+        _http = httpClient ?? http.Client();
 
+  final bool _ownsHttpClient;
   final http.Client _http;
   final void Function(CrmRealtimeEnvelope event)? onEvent;
   /// Mandatory REST recovery after reconnect.
@@ -76,8 +78,11 @@ class CrmSseClient {
   final void Function(String metric, Map<String, String> fields)? onLog;
 
   StreamSubscription<List<int>>? _sub;
+  Timer? _backoffTimer;
+  Completer<void>? _backoffCompleter;
   bool _stopped = true;
   bool _connecting = false;
+  bool _httpClosed = false;
   int _backoffMs = 1000;
   static const _maxBackoffMs = 30000;
 
@@ -91,9 +96,32 @@ class CrmSseClient {
 
   Future<void> stop() async {
     _stopped = true;
+    _backoffTimer?.cancel();
+    _backoffTimer = null;
+    if (_backoffCompleter != null && !_backoffCompleter!.isCompleted) {
+      _backoffCompleter!.complete();
+    }
+    _backoffCompleter = null;
     await _sub?.cancel();
     _sub = null;
     _connecting = false;
+    if (_ownsHttpClient && !_httpClosed) {
+      _httpClosed = true;
+      _http.close();
+    }
+  }
+
+  Future<void> _waitBackoff(Duration delay) {
+    _backoffTimer?.cancel();
+    final completer = Completer<void>();
+    _backoffCompleter = completer;
+    _backoffTimer = Timer(delay, () {
+      _backoffTimer = null;
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    });
+    return completer.future;
   }
 
   Future<void> _connectLoop() async {
@@ -110,7 +138,8 @@ class CrmSseClient {
         await onReconnectRefresh?.call();
         onLog?.call('crm_rest_recovery_refresh', {});
       } catch (_) {}
-      await Future<void>.delayed(Duration(milliseconds: _backoffMs));
+      if (_stopped) break;
+      await _waitBackoff(Duration(milliseconds: _backoffMs));
       _backoffMs = (_backoffMs * 2).clamp(1000, _maxBackoffMs);
     }
   }

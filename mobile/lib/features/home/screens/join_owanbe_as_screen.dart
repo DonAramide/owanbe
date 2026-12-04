@@ -2,8 +2,10 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../identity/identity_provider.dart';
+import '../../../router/experience_routes.dart';
 import '../../../identity/user_identity.dart';
 import '../../../identity/workspace_models.dart';
 import '../home_workspace_actions.dart';
@@ -13,25 +15,34 @@ import '../widgets/customer_home_design.dart';
 class JoinOwanbeAsScreen extends ConsumerWidget {
   const JoinOwanbeAsScreen({super.key});
 
-  static Future<void> open(BuildContext context) {
-    return Navigator.of(context).push<void>(
-      PageRouteBuilder<void>(
-        opaque: true,
-        transitionDuration: const Duration(milliseconds: 420),
-        reverseTransitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (context, animation, secondaryAnimation) => const JoinOwanbeAsScreen(),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(begin: const Offset(0, 0.025), end: Offset.zero).animate(curved),
-              child: child,
-            ),
-          );
-        },
+  /// Opens workspace selection through GoRouter (`/hub/join`) — a declarative child of the Hub.
+  static Future<void> open(BuildContext context) =>
+      context.push<void>(ExperienceRoutes.joinWorkspace);
+
+  /// Fade + slight slide used by the `/hub/join` route page.
+  static Widget transitionsBuilder(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0, 0.025), end: Offset.zero).animate(curved),
+        child: child,
       ),
     );
+  }
+
+  /// Back: pop to the Hub; if opened directly (deep link) fall back to the Hub route.
+  static void _back(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(ExperienceRoutes.hub);
+    }
   }
 
   static const _roles = <ExperienceWorkspace, ({
@@ -78,7 +89,7 @@ class JoinOwanbeAsScreen extends ConsumerWidget {
                   children: [
                     IconButton(
                       tooltip: 'Back',
-                      onPressed: () => Navigator.of(context).maybePop(),
+                      onPressed: () => _back(context),
                       icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20),
                     ),
                     const Spacer(),

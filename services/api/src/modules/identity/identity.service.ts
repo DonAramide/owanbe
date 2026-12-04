@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Inject } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
+import { assertWorkspaceRole } from './workspace-role-gate';
 
 export interface TicketInvitationSummary {
   id: string;
@@ -207,6 +208,10 @@ export class IdentityService {
       markPhoneVerified?: boolean;
     },
   ): Promise<OrganizerProfileView> {
+    // Phase F: this method creates `organizers` + `organizer_profiles` rows, so it is gated on the
+    // organizer role BEFORE the transaction opens. Roles are granted only by the authorized
+    // onboarding paths, never as a side effect here.
+    await assertWorkspaceRole(this.pool, userId, 'organizer', 'saving an organizer profile');
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -273,12 +278,10 @@ export class IdentityService {
         ],
       );
 
-      if (dto.displayName) {
-        await client.query(
-          `UPDATE users SET display_name = $3 WHERE id = $1 AND tenant_id = $2`,
-          [userId, tenantId, dto.displayName],
-        );
-      }
+      // UO-08 D1: organizer onboarding must never mutate the canonical user identity.
+      // `dto.displayName` / `dto.organizationName` are workspace values and live exclusively in
+      // organizer_profiles (and organizers). users.display_name/first_name/last_name/phone_e164
+      // are owned by the universal profile (PATCH /me/profile, POST /auth/complete-onboarding).
 
       await client.query('COMMIT');
     } catch (e) {

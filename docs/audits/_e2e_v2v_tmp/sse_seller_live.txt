@@ -1,0 +1,4 @@
+data: {"type":"connected","channel":"crm:11111111-1111-4111-8111-111111111111:user:a1b2c3d4-e5f6-4789-a012-3456789abcde","timestamp":"2026-11-25T23:10:18.256Z"}
+
+data: {"eventId":"86119397-f86e-4e2d-9298-cf23ae6bc1fb","type":"rental_booking_update","tenantId":"11111111-1111-4111-8111-111111111111","resource":{"type":"rental_booking","id":"202fa4ea-62c3-493f-9b2f-6bbd087f62e2"},"revision":"2026-11-25T23:10:20.108Z","updatedAt":"2026-11-25T23:10:20.108Z","dedupeKey":"rental_booking:202fa4ea-62c3-493f-9b2f-6bbd087f62e2:approved:rental_booking_update","occurredAt":"2026-11-25T23:10:20.108Z","meta":{"eventId":"eecb69c1-7f6a-4e48-ae8a-f9e1f0e92145","sellerVendorId":"ddaf7c26-9aa3-4fc7-8115-bf9879d34fdf","catalogItemId":"66b92016-bc7e-4e49-92e3-13d376df8f5f","bookingStatus":"approved","vendorId":"ddaf7c26-9aa3-4fc7-8115-bf9879d34fdf"}}
+

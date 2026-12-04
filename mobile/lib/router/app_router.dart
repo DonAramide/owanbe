@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -73,7 +74,9 @@ import '../portals/customer/router/customer_shell_route.dart';
 import '../portals/customer/router/event_route_registry.dart';
 import '../features/auth/screens/universal_auth_screen.dart';
 import '../features/auth/screens/admin_auth_screen.dart';
+import '../features/home/screens/join_owanbe_as_screen.dart';
 import '../features/home/screens/owanbe_home_screen.dart';
+import '../features/onboarding/screens/universal_profile_onboarding_screen.dart';
 import '../features/activation/screens/workspace_activation_screen.dart';
 import '../identity/identity_provider.dart';
 import '../identity/user_identity.dart';
@@ -141,6 +144,15 @@ String? _unifiedIdentityRedirect({
 
   // —— Customer Flutter binary ——
   if (session != null) {
+    // Universal profile first: first-time accounts complete the shared profile before any
+    // workspace selection / activation / workspace onboarding.
+    final profileGuard = universalProfileRouteGuard(
+      loc: loc,
+      session: session,
+      identity: identity,
+    );
+    if (profileGuard != null) return profileGuard;
+
     final wsGuard = experienceWorkspaceRouteGuard(
       loc: loc,
       session: session,
@@ -152,6 +164,11 @@ String? _unifiedIdentityRedirect({
   if (ExperienceRoutes.isAdminAuthPath(loc) || ExperienceRoutes.isAdminHomePath(loc)) {
     // Customer binary never hosts Admin login / Control Tower.
     return session != null ? ExperienceRoutes.hub : ExperienceRoutes.auth;
+  }
+
+  if (ExperienceRoutes.isUniversalProfilePath(loc)) {
+    // Authenticated only; [universalProfileRouteGuard] already bounced users who don't need it.
+    return session == null ? ExperienceRoutes.auth : null;
   }
 
   if (ExperienceRoutes.isPublicPath(loc) ||
@@ -188,6 +205,15 @@ String? _unifiedIdentityRedirect({
 
   return ExperienceRoutes.hub;
 }
+
+/// Exposes the pure redirect decision for unit tests (no router / providers required).
+@visibleForTesting
+String? unifiedIdentityRedirectForTest({
+  required AuthSession? session,
+  required String loc,
+  OwanbeUserIdentity? identity,
+}) =>
+    _unifiedIdentityRedirect(session: session, loc: loc, identity: identity);
 
 final goRouterProvider = Provider<GoRouter>((ref) {
   ref.watch(deepLinkListenerProvider);
@@ -235,7 +261,28 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RecoveryPasswordScreen(),
       ),
       GoRoute(path: ExperienceRoutes.adminAuth, builder: (context, state) => const AdminAuthScreen()),
-      GoRoute(path: ExperienceRoutes.hub, builder: (context, state) => const OwanbeHomeScreen()),
+      GoRoute(
+        path: ExperienceRoutes.hub,
+        builder: (context, state) => const OwanbeHomeScreen(),
+        routes: [
+          // Workspace selection ("Join Owanbe As") — declarative child of the Hub so Back
+          // returns to the Hub and entering a workspace via `go` replaces the whole stack.
+          GoRoute(
+            path: 'join',
+            pageBuilder: (context, state) => CustomTransitionPage<void>(
+              key: state.pageKey,
+              transitionDuration: const Duration(milliseconds: 420),
+              reverseTransitionDuration: const Duration(milliseconds: 300),
+              child: const JoinOwanbeAsScreen(),
+              transitionsBuilder: JoinOwanbeAsScreen.transitionsBuilder,
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: ExperienceRoutes.universalProfileOnboarding,
+        builder: (context, state) => const UniversalProfileOnboardingScreen(),
+      ),
       GoRoute(
         path: '/activate/attendee',
         builder: (context, state) =>

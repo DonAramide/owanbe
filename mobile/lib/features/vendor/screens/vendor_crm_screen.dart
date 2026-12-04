@@ -63,6 +63,18 @@ class VendorCrmScreen extends ConsumerWidget {
                 else
                   VendorIncomingRequestsPanel(snapshot: snap),
                 const SizedBox(height: 24),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => context.push('/vendor/rentals'),
+                    icon: const Icon(Icons.inventory_2_outlined, color: EosColors.champagne, size: 18),
+                    label: const Text(
+                      'Manage rental stock & incoming bookings',
+                      style: TextStyle(color: EosColors.champagne),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Text(
                   'Outgoing (you as buyer)',
                   style: context.eosText.titleSmall?.copyWith(color: Colors.white),

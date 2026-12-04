@@ -25,6 +25,8 @@ class GlobalProfileRepositoryImpl extends GlobalProfileRepository {
     String? company,
     List<String>? interests,
     Map<String, String>? socialLinks,
+    String? phoneE164,
+    bool completeOnboarding = false,
     required ProfileAvatarValue avatar,
   }) async {
     final avatarResult = await resolveAvatar(avatar, uploader: _mediaUploader);
@@ -37,6 +39,8 @@ class GlobalProfileRepositoryImpl extends GlobalProfileRepository {
       company: company,
       interests: interests,
       socialLinks: socialLinks,
+      phoneE164: phoneE164,
+      completeOnboarding: completeOnboarding,
       avatarUrl: avatarResult.avatarUrl,
       clearAvatar: avatarResult.clearAvatar,
       updateAvatar: avatarResult.updateAvatar,

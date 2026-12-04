@@ -15,8 +15,20 @@ void main() {
       expect(OwanbeIdentityConfig.productionUsesDevSeedAccounts, isFalse);
     });
 
-    test('post-login always lands on Hub', () {
+    test('post-login: unknown identity lands on Hub; a brand-new account completes the universal profile first', () {
       expect(WorkspaceLifecycle.postLoginDestination(null), ExperienceRoutes.hub);
+      final brandNew = OwanbeUserIdentity(
+        userId: 'u1',
+        email: 'new@example.com',
+        displayName: 'New User',
+        roles: const [],
+        workspaces: const [],
+      );
+      expect(
+        WorkspaceLifecycle.postLoginDestination(brandNew),
+        ExperienceRoutes.universalProfileOnboarding,
+      );
+      // Once the universal profile is complete the same account lands on the Hub.
       expect(
         WorkspaceLifecycle.postLoginDestination(
           OwanbeUserIdentity(
@@ -25,6 +37,7 @@ void main() {
             displayName: 'New User',
             roles: const [],
             workspaces: const [],
+            onboardingComplete: true,
           ),
         ),
         ExperienceRoutes.hub,

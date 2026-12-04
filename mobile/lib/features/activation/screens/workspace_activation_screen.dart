@@ -24,6 +24,7 @@ class _WorkspaceActivationScreenState extends ConsumerState<WorkspaceActivationS
   String? _error;
 
   Future<void> _beginActivation() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;

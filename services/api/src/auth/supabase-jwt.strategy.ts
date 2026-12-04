@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -20,22 +20,40 @@ function decodeJwtHeader(token: string): { alg?: string; kid?: string } {
   return JSON.parse(json) as { alg?: string; kid?: string };
 }
 
+const jwtStrategyLogger = new Logger('SupabaseJwtStrategy');
+
 @Injectable()
 export class SupabaseJwtStrategy extends PassportStrategy(Strategy, 'supabase-jwt') {
   constructor(private readonly config: ConfigService<EnvVars, true>) {
     const secret = config.getOrThrow<string>('SUPABASE_JWT_SECRET');
-    const supabaseUrl = config.get('SUPABASE_URL', { infer: true })?.trim();
+    const supabaseUrl = config.get('SUPABASE_URL', { infer: true })?.trim() ?? '';
 
-    const jwksProvider =
+    const jwksUri =
       supabaseUrl.length > 0
-        ? jwksRsa.passportJwtSecret({
-            cache: true,
-            cacheMaxAge: 600_000,
-            rateLimit: true,
-            jwksRequestsPerMinute: 60,
-            jwksUri: `${supabaseUrl.replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`,
-          })
+        ? `${supabaseUrl.replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`
         : null;
+
+    const jwksProvider = jwksUri
+      ? jwksRsa.passportJwtSecret({
+          cache: true,
+          cacheMaxAge: 600_000,
+          rateLimit: true,
+          jwksRequestsPerMinute: 60,
+          jwksUri,
+          handleSigningKeyError: (err, cb) => {
+            const message = err instanceof Error ? err.message : String(err);
+            // Do not log tokens or secrets — only the JWKS fetch/key failure reason.
+            jwtStrategyLogger.error(`JWKS signing key error (uri configured): ${message}`);
+            return cb(err);
+          },
+        })
+      : null;
+
+    if (!jwksUri) {
+      jwtStrategyLogger.warn(
+        'SUPABASE_URL is empty — ES256 Supabase access tokens cannot be verified via JWKS',
+      );
+    }
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -52,7 +70,18 @@ export class SupabaseJwtStrategy extends PassportStrategy(Strategy, 'supabase-jw
             return done(null, secret);
           }
           if (jwksProvider && (header.alg === 'ES256' || header.kid)) {
-            return jwksProvider(_request as never, rawJwtToken, done);
+            return jwksProvider(
+              _request as never,
+              rawJwtToken,
+              (err: Error | null, key?: string | Buffer) => {
+                if (err) {
+                  jwtStrategyLogger.error(
+                    `ES256 JWT verification key lookup failed: ${err.message}`,
+                  );
+                }
+                return done(err, key);
+              },
+            );
           }
           return done(null, secret);
         } catch (err) {

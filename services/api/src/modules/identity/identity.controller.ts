@@ -64,6 +64,8 @@ export class IdentityController {
     @CurrentUser() user: JwtUser,
     @Body() dto: UpsertOrganizerProfileDto,
   ) {
+    // Phase F: uniform 403 for every write-verb request without the organizer role (even a no-op body).
+    await this.organizerProfile.assertOrganizerWorkspace(user.userId);
     if (this.organizerProfile.hasOnboardingFields(dto)) {
       await this.identity.upsertOrganizerProfile(user.tenantId, user.userId, {
         displayName: dto.displayName,
@@ -86,6 +88,7 @@ export class IdentityController {
     @CurrentUser() user: JwtUser,
     @Body() dto: UpsertOrganizerProfileDto,
   ) {
+    await this.organizerProfile.assertOrganizerWorkspace(user.userId);
     if (this.organizerProfile.hasOnboardingFields(dto) && !this.organizerProfile.hasWorkspaceFields(dto)) {
       await this.identity.upsertOrganizerProfile(user.tenantId, user.userId, {
         displayName: dto.displayName,

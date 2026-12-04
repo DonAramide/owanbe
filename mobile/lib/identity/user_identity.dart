@@ -11,6 +11,7 @@ class OwanbeUserIdentity {
     this.avatarUrl,
     this.firstNameField,
     this.lastNameField,
+    this.phoneE164,
     this.bio,
     this.occupation,
     this.company,
@@ -29,6 +30,8 @@ class OwanbeUserIdentity {
   /// Explicit global first name (may differ from [firstName] derived from displayName).
   final String? firstNameField;
   final String? lastNameField;
+  /// Canonical personal phone (E.164) — `users.phone_e164`. Never a business contact number.
+  final String? phoneE164;
   final String? bio;
   final String? occupation;
   final String? company;
@@ -81,6 +84,7 @@ class OwanbeUserIdentity {
       avatarUrl: me.avatarUrl ?? avatarUrl,
       firstNameField: me.firstName,
       lastNameField: me.lastName,
+      phoneE164: me.phoneE164,
       bio: me.bio,
       occupation: me.occupation,
       company: me.company,

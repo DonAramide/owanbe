@@ -1,0 +1,5 @@
+buyer_has=True
+seller_has=True
+third_on_seller_http=403 code=VENDOR_FORBIDDEN
+buyer_on_seller_http=403 code=VENDOR_FORBIDDEN
+third_me_leak=0

@@ -2,14 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/event_config_api.dart';
-import '../../../core/api/owambe_http_client.dart';
-import '../../../core/api/vendor_offerings_api.dart';
 import '../../../eos/eos.dart';
 import '../models/vendor_legacy_taxonomy_mapping.dart';
 import '../models/vendor_offering_category_groups.dart';
 import '../models/vendor_workspace_profile.dart';
 import '../providers/vendor_profile_providers.dart';
 import '../providers/vendor_providers.dart';
+import '../utils/vendor_capability_assignment.dart';
 
 enum _OfferingsStep { businessType, services, rentals, review }
 
@@ -93,9 +92,8 @@ class VendorBusinessOfferingsEditorState extends ConsumerState<VendorBusinessOff
       final vendorId = await ref.read(canonicalVendorIdProvider.future);
       if (vendorId.isEmpty) throw StateError('Vendor identity is not resolved');
 
-      final http = createOwambeHttpClient();
-      final cfgApi = EventConfigApi(http);
-      final offApi = VendorOfferingsApi(http);
+      final cfgApi = ref.read(eventConfigApiProvider);
+      final offApi = ref.read(vendorOfferingsApiProvider);
 
       final results = await Future.wait([
         cfgApi.listPublicBusinessCapabilities(),
@@ -247,12 +245,14 @@ class VendorBusinessOfferingsEditorState extends ConsumerState<VendorBusinessOff
 
   void _toggleCapability(String key, bool selected) {
     setState(() {
-      if (selected) {
-        _draftCapabilityKeys.add(key);
-      } else {
-        _draftCapabilityKeys.remove(key);
-        if (key == 'SERVICE_PROVIDER') _draftServiceCategoryIds.clear();
-        if (key == 'RENTAL_PROVIDER') _draftRentalCategoryIds.clear();
+      _draftCapabilityKeys = toggleVendorCapability(
+        _draftCapabilityKeys,
+        key: key,
+        selected: selected,
+      );
+      if (!selected) {
+        if (key == kServiceProviderCapability) _draftServiceCategoryIds.clear();
+        if (key == kRentalProviderCapability) _draftRentalCategoryIds.clear();
         if (!(_visibleSteps.contains(_step))) {
           _step = _OfferingsStep.businessType;
         }
@@ -290,22 +290,29 @@ class VendorBusinessOfferingsEditorState extends ConsumerState<VendorBusinessOff
     setState(() => _saving = true);
     try {
       final vendorId = await ref.read(canonicalVendorIdProvider.future);
-      final api = VendorOfferingsApi(createOwambeHttpClient());
+      final api = ref.read(vendorOfferingsApiProvider);
 
-      final capabilityKeys = _draftCapabilityKeys.toList()..sort();
-      final categoryIds = [
-        if (_draftCapabilityKeys.contains('SERVICE_PROVIDER')) ..._draftServiceCategoryIds,
-        if (_draftCapabilityKeys.contains('RENTAL_PROVIDER')) ..._draftRentalCategoryIds,
-      ];
-
-      await api.putCapabilities(vendorId, capabilityKeys);
-      await api.putCategories(vendorId, categoryIds.toList());
+      // Always PUT the full independent set so toggling one key never drops the other.
+      final config = await assignAndVerifyVendorCapabilities(
+        api: api,
+        vendorId: vendorId,
+        capabilityKeys: _draftCapabilityKeys,
+        categoryIds: [
+          if (_draftCapabilityKeys.contains(kServiceProviderCapability)) ..._draftServiceCategoryIds,
+          if (_draftCapabilityKeys.contains(kRentalProviderCapability)) ..._draftRentalCategoryIds,
+        ],
+        requireAtLeastOne: false,
+      );
 
       ref.invalidate(vendorWorkspaceProfileProvider);
 
       if (!mounted) return;
+      final persisted = {
+        for (final k in (config['capabilityKeys'] as List<dynamic>? ?? const [])) k.toString(),
+      };
       setState(() {
-        _persistedCapabilityKeys = {..._draftCapabilityKeys};
+        _draftCapabilityKeys = {...persisted};
+        _persistedCapabilityKeys = {...persisted};
         _persistedServiceCategoryIds = {..._draftServiceCategoryIds};
         _persistedRentalCategoryIds = {..._draftRentalCategoryIds};
         _saving = false;

@@ -2,6 +2,7 @@ import { Injectable, Inject, Optional, NotFoundException } from '@nestjs/common'
 import type { Pool } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
 import type { UpsertVendorProfileDto } from './dto/upsert-vendor-profile.dto';
+import { assertWorkspaceRole } from './workspace-role-gate';
 import { VendorServicesService } from '../vendors/vendor-services.service';
 
 export interface VendorVerificationDocumentView {
@@ -74,8 +75,18 @@ export class VendorProfileService {
     @Optional() private readonly vendorServices?: VendorServicesService,
   ) {}
 
+  /**
+   * Strictly read-only (UO-08 D3): never creates a profile row, a vendor service row, grants a
+   * role or changes workspace status. Without a row, `toView(…, null)` returns the established
+   * default representation. (The additive backfill of `vendor_services` from the offered labels
+   * used to run here; it now runs only on the write path, see `backfillServicesFromLabels`.)
+   */
   async getProfile(tenantId: string, userId: string): Promise<VendorWorkspaceProfileView> {
-    await this.ensureRow(tenantId, userId);
+    return this.toView(tenantId, userId, await this.loadRow(tenantId, userId));
+  }
+
+  /** Write-path only: additive backfill of vendor_services from legacy offered labels. */
+  private async backfillServicesFromLabels(tenantId: string, userId: string): Promise<void> {
     const row = await this.loadRow(tenantId, userId);
     if (row?.vendor_id && this.vendorServices) {
       const existing = await this.vendorServices.listForVendor(tenantId, row.vendor_id);
@@ -84,7 +95,6 @@ export class VendorProfileService {
         await this.vendorServices.syncFromOfferedLabels(tenantId, row.vendor_id, offered);
       }
     }
-    return this.toView(tenantId, userId, await this.loadRow(tenantId, userId));
   }
 
   /**
@@ -97,6 +107,8 @@ export class VendorProfileService {
     userId: string,
     dto: UpsertVendorProfileDto,
   ): Promise<VendorWorkspaceProfileView> {
+    // Phase F: role gate before ANY write (never grants a role, never creates a row on rejection).
+    await this.assertVendorWorkspace(userId);
     await this.ensureRow(tenantId, userId);
 
     const sets: string[] = [];
@@ -241,7 +253,13 @@ export class VendorProfileService {
       }
     }
 
+    await this.backfillServicesFromLabels(tenantId, userId);
     return this.getProfile(tenantId, userId);
+  }
+
+  /** 403 VENDOR_WORKSPACE_REQUIRED unless the user holds a vendor-workspace role. Read-only. */
+  async assertVendorWorkspace(userId: string): Promise<void> {
+    await assertWorkspaceRole(this.pool, userId, 'vendor', 'saving a vendor profile');
   }
 
   async patchOwnService(
@@ -254,9 +272,21 @@ export class VendorProfileService {
       customExtras?: Array<Record<string, unknown>>;
     },
   ) {
-    await this.ensureRow(tenantId, userId);
+    // UO-08 D5 / Phase F: authorize FIRST. A user without the vendor workspace role is rejected
+    // (403) before any statement that could create a vendor profile, role or other record.
+    await assertWorkspaceRole(this.pool, userId, 'vendor', 'managing vendor services');
+    // Resolve the caller's own vendor with READ-ONLY lookups (tenant + owner scoped). The old
+    // ensureRow() side effect (creating/linking a vendor_profiles row) is intentionally gone:
+    // a service PATCH never needs to write the profile row.
     const row = await this.loadRow(tenantId, userId);
-    const vendorId = row?.vendor_id ?? null;
+    let vendorId = row?.vendor_id ?? null;
+    if (!vendorId) {
+      const { rows } = await this.pool.query<{ id: string }>(
+        `SELECT id FROM vendors WHERE tenant_id = $1 AND owner_user_id = $2 LIMIT 1`,
+        [tenantId, userId],
+      );
+      vendorId = rows[0]?.id ?? null;
+    }
     if (!vendorId || !this.vendorServices) {
       throw new NotFoundException({ code: 'VENDOR_NOT_FOUND', message: 'Vendor not found' });
     }

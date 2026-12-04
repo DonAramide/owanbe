@@ -1,6 +1,7 @@
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsObject,
   IsOptional,
   IsString,
@@ -57,6 +58,26 @@ export class UpdateGlobalProfileDto {
   @IsOptional()
   @IsObject()
   socialLinks?: Record<string, string>;
+
+  /**
+   * Canonical personal phone. Normalized to E.164 server-side.
+   * Empty string / null clears the value. Invalid values are rejected (INVALID_PHONE).
+   */
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(32)
+  phoneE164?: string | null;
+
+  /**
+   * Universal profile completion workflow ONLY.
+   * When `true`, the server verifies the required personal fields (first name, last name,
+   * display name) on the merged profile and sets `users.onboarding_complete = true` atomically.
+   * Omitted / `false` never changes the flag, so ordinary partial edits cannot complete onboarding.
+   */
+  @IsOptional()
+  @IsBoolean()
+  completeOnboarding?: boolean;
 }
 
 export const GLOBAL_SOCIAL_LINK_KEYS = [

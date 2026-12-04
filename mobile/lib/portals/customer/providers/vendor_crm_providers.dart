@@ -325,14 +325,23 @@ final vendorCrmApiProvider = Provider<VendorCrmApi>((ref) => VendorCrmApi());
 final vendorCrmRefreshProvider = StateProvider<int>((ref) => 0);
 
 /// Soft poll tick — same pattern as Live Ops feed (cross-party sync without hot restart).
-final vendorCrmLiveTickProvider = StreamProvider.autoDispose<int>((ref) async* {
-  yield 0;
+/// Uses an explicit [Timer.periodic] cancelled in [ref.onDispose] so autoDispose teardown
+/// immediately cancels the timer instead of leaving a dangling `Future.delayed` timer.
+final vendorCrmLiveTickProvider = StreamProvider.autoDispose<int>((ref) {
+  final controller = StreamController<int>();
   var n = 0;
-  while (true) {
-    await Future<void>.delayed(const Duration(seconds: 5));
-    n += 1;
-    yield n;
-  }
+  controller.add(0);
+  final timer = Timer.periodic(const Duration(seconds: 5), (_) {
+    if (!controller.isClosed) {
+      n += 1;
+      controller.add(n);
+    }
+  });
+  ref.onDispose(() {
+    timer.cancel();
+    controller.close();
+  });
+  return controller.stream;
 });
 
 void refreshVendorCrm(dynamic ref) {

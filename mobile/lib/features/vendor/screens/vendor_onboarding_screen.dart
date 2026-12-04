@@ -1,14 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../auth/auth_notifier.dart';
 import '../../../auth/user_role.dart';
 import '../../../core/api/event_config_api.dart';
 import '../../../core/api/identity_api.dart';
 import '../../../core/api/owanbe_api_auth.dart';
-import '../../../core/api/owambe_http_client.dart';
 import '../../../core/api/vendor_offerings_api.dart';
 import '../../../core/api/persistence_providers.dart';
 import '../../../eos/eos.dart';
@@ -23,6 +23,7 @@ import '../../../router/portal_routes.dart';
 import '../models/vendor_workspace_profile.dart';
 import '../providers/vendor_profile_providers.dart';
 import '../providers/vendor_providers.dart';
+import '../utils/vendor_capability_assignment.dart';
 
 const _africanCountries = [
   'Algeria', 'Angola', 'Benin', 'Botswana', 'Burkina Faso', 'Burundi', 'Cabo Verde', 'Cameroon',
@@ -58,7 +59,6 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
 
   // Step 2 — business
   final _businessName = TextEditingController();
-  final _displayName = TextEditingController();
   final _description = TextEditingController();
 
   // Step 3 — categories
@@ -109,9 +109,35 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
   final _accountNumber = TextEditingController();
   bool _skipBank = true;
 
+  bool _hydratedFromServer = false;
+  bool _programmaticWrite = false;
+  bool _userEditedBusinessName = false;
+  bool _userEditedPhone = false;
+  bool _userEditedEmail = false;
+  ProviderSubscription<AsyncValue<VendorWorkspaceProfile>>? _profileSub;
+
   @override
   void initState() {
     super.initState();
+    _businessName.addListener(() {
+      if (!_programmaticWrite) _userEditedBusinessName = true;
+    });
+    _phone.addListener(() {
+      if (!_programmaticWrite) _userEditedPhone = true;
+    });
+    _email.addListener(() {
+      if (!_programmaticWrite) _userEditedEmail = true;
+    });
+    _profileSub = ref.listenManual<AsyncValue<VendorWorkspaceProfile>>(
+      vendorWorkspaceProfileProvider,
+      (_, next) {
+        final p = next.valueOrNull;
+        if (p == null || _hydratedFromServer) return;
+        _hydratedFromServer = true;
+        _hydrate(p);
+      },
+      fireImmediately: true,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _prefillFromSession();
       _loadTaxonomy();
@@ -120,7 +146,7 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
 
   Future<void> _loadTaxonomy() async {
     try {
-      final api = EventConfigApi(createOwambeHttpClient());
+      final api = ref.read(eventConfigApiProvider);
       final caps = await api.listPublicBusinessCapabilities();
       final services = await api.listPublicOfferingCategories(kind: 'service');
       final rentals = await api.listPublicOfferingCategories(kind: 'rental');
@@ -148,75 +174,97 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
   void _prefillFromSession() {
     final session = ref.read(authSessionProvider);
     if (session == null) return;
-    if (_displayName.text.isEmpty) _displayName.text = session.displayName;
-    if (_email.text.isEmpty && (session.email?.isNotEmpty ?? false)) {
-      _email.text = session.email!;
-    }
-    if (_businessName.text.isEmpty && session.displayName.trim().isNotEmpty) {
-      _businessName.text = session.displayName.trim();
+    _programmaticWrite = true;
+    try {
+      if (_email.text.isEmpty && (session.email?.isNotEmpty ?? false)) {
+        _email.text = session.email!;
+      }
+      if (_businessName.text.isEmpty && session.displayName.trim().isNotEmpty) {
+        _businessName.text = session.displayName.trim();
+      }
+    } finally {
+      _programmaticWrite = false;
     }
     final existing = ref.read(vendorWorkspaceProfileProvider).valueOrNull;
-    if (existing != null) _hydrate(existing);
+    if (existing != null && !_hydratedFromServer) {
+      _hydratedFromServer = true;
+      _hydrate(existing);
+    }
   }
 
   void _hydrate(VendorWorkspaceProfile p) {
-    if (p.businessName.trim().isNotEmpty) _businessName.text = p.businessName;
-    if (p.businessDescription?.trim().isNotEmpty ?? false) {
-      _description.text = p.businessDescription!;
-    }
-    if (p.category.trim().isNotEmpty) {
-      _categories
-        ..clear()
-        ..addAll(p.category.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty));
-    }
-    if (p.country?.trim().isNotEmpty ?? false) _selectedCountry = p.country;
-    if (p.state?.trim().isNotEmpty ?? false) {
-      if (_selectedCountry == 'Nigeria') {
-        _selectedState = p.state;
-      } else {
-        _region.text = p.state!;
+    _programmaticWrite = true;
+    try {
+      if (!_userEditedBusinessName && p.businessName.trim().isNotEmpty) {
+        _businessName.text = p.businessName;
       }
-    }
-    if (p.city?.trim().isNotEmpty ?? false) {
-      if (_selectedCountry == 'Nigeria') {
-        _selectedLga = p.city;
-      } else {
-        _city.text = p.city!;
+      if (p.businessDescription?.trim().isNotEmpty ?? false) {
+        _description.text = p.businessDescription!;
       }
-    }
-    if (p.businessAddress?.trim().isNotEmpty ?? false) {
-      _address.text = p.businessAddress!;
-    }
-    if (p.contactPhone?.trim().isNotEmpty ?? false) _phone.text = p.contactPhone!;
-    if (p.contactEmail?.trim().isNotEmpty ?? false) _email.text = p.contactEmail!;
-    if (p.portfolioWebsite?.trim().isNotEmpty ?? false) {
-      _website.text = p.portfolioWebsite!;
-    }
-    if (p.startingPrice?.trim().isNotEmpty ?? false) {
-      _startingPrice.text = p.startingPrice!;
-    }
-    if (p.priceRange?.trim().isNotEmpty ?? false) _priceRange.text = p.priceRange!;
-    if (p.servicesOffered.isNotEmpty && _services.length == 1 && _services.first.name.text.isEmpty) {
-      _services
-        ..clear()
-        ..addAll(
-          p.servicesOffered.map(
-            (s) => _ServiceDraft(
-              name: TextEditingController(text: s),
-              price: TextEditingController(),
+      if (p.category.trim().isNotEmpty) {
+        _categories
+          ..clear()
+          ..addAll(p.category.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty));
+      }
+      if (p.country?.trim().isNotEmpty ?? false) _selectedCountry = p.country;
+      if (p.state?.trim().isNotEmpty ?? false) {
+        if (_selectedCountry == 'Nigeria') {
+          _selectedState = p.state;
+        } else {
+          _region.text = p.state!;
+        }
+      }
+      if (p.city?.trim().isNotEmpty ?? false) {
+        if (_selectedCountry == 'Nigeria') {
+          _selectedLga = p.city;
+        } else {
+          _city.text = p.city!;
+        }
+      }
+      if (p.businessAddress?.trim().isNotEmpty ?? false) {
+        _address.text = p.businessAddress!;
+      }
+      if (!_userEditedPhone && (p.contactPhone?.trim().isNotEmpty ?? false)) {
+        _phone.text = p.contactPhone!;
+      }
+      if (!_userEditedEmail && (p.contactEmail?.trim().isNotEmpty ?? false)) {
+        _email.text = p.contactEmail!;
+      }
+      if (p.portfolioWebsite?.trim().isNotEmpty ?? false) {
+        _website.text = p.portfolioWebsite!;
+      }
+      if (p.startingPrice?.trim().isNotEmpty ?? false) {
+        _startingPrice.text = p.startingPrice!;
+      }
+      if (p.priceRange?.trim().isNotEmpty ?? false) _priceRange.text = p.priceRange!;
+      if (p.servicesOffered.isNotEmpty && _services.length == 1 && _services.first.name.text.isEmpty) {
+        for (final s in _services) {
+          s.name.dispose();
+          s.price.dispose();
+        }
+        _services
+          ..clear()
+          ..addAll(
+            p.servicesOffered.map(
+              (s) => _ServiceDraft(
+                name: TextEditingController(text: s),
+                price: TextEditingController(),
+              ),
             ),
-          ),
-        );
+          );
+      }
+      _logo = ProfileAvatarValue.fromRemote(p.logoUrl);
+      _cover = ProfileAvatarValue.fromRemote(p.coverImageUrl);
+    } finally {
+      _programmaticWrite = false;
     }
-    _logo = ProfileAvatarValue.fromRemote(p.logoUrl);
-    _cover = ProfileAvatarValue.fromRemote(p.coverImageUrl);
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _profileSub?.close();
     _businessName.dispose();
-    _displayName.dispose();
     _description.dispose();
     _region.dispose();
     _city.dispose();
@@ -254,6 +302,7 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
       };
 
   Future<void> _next() async {
+    if (_busy) return;
     setState(() => _error = null);
     if (!_validateCurrentStep()) return;
     if (_step >= 10) {
@@ -364,6 +413,7 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
   }
 
   Future<void> _finish() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -371,9 +421,6 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
     _syncCategoryLabels();
 
     final businessName = _businessName.text.trim();
-    final displayName = _displayName.text.trim().isEmpty
-        ? businessName
-        : _displayName.text.trim();
     final primaryCategory = _categories.isNotEmpty ? _categories.first : 'vendor';
     final categoryCsv = _categories.join(', ');
     final city = _selectedCountry == 'Nigeria'
@@ -389,7 +436,7 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
 
     try {
       // Ensure Nest receives a valid Bearer token before the long create path.
-      await OwambeApiAuth.ensureFreshAccessToken();
+      await ref.read(vendorAuthTokenGuardProvider)();
 
       final logoUrl = await _uploadIfNeeded(
         _logo,
@@ -452,22 +499,21 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
             ),
           );
 
-      try {
-        final session = ref.read(authSessionProvider);
-        if (session != null) {
-          final vendorId = await ref.read(identityApiProvider).resolveVendorId(session);
-          if (vendorId != null && vendorId.isNotEmpty) {
-            final offerings = VendorOfferingsApi(createOwambeHttpClient());
-            await offerings.putCapabilities(vendorId, _capabilityKeys.toList());
-            await offerings.putCategories(vendorId, [
-              ..._serviceCategoryIds,
-              ..._rentalCategoryIds,
-            ]);
-          }
-        }
-      } catch (_) {
-        // Capability assignment is additive; profile save already succeeded.
+      // Capability assignment is required for seller offerings — never swallow failures.
+      final session = ref.read(authSessionProvider);
+      if (session == null) {
+        throw VendorOfferingsApiException(
+          'Your session expired before Service Provider / Rental Provider could be saved. '
+          'Sign in again and retry Create Vendor Business.',
+        );
       }
+      final vendorId = await ref.read(identityApiProvider).resolveVendorId(session);
+      await assignAndVerifyVendorCapabilities(
+        api: ref.read(vendorOfferingsApiProvider),
+        vendorId: vendorId ?? '',
+        capabilityKeys: _capabilityKeys,
+        categoryIds: [..._serviceCategoryIds, ..._rentalCategoryIds],
+      );
 
       // Best-effort catalog seed for named services with prices.
       try {
@@ -490,41 +536,24 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
         // Catalog seed is optional; profile + completeOnboarding are canonical.
       }
 
-      await Supabase.instance.client.auth.updateUser(
-        UserAttributes(
-          data: {
-            'display_name': displayName,
-            'business_name': businessName,
-            'vendor_category': categoryCsv,
-            'country': _selectedCountry,
-            'state': state,
-            'city': city,
-          },
-        ),
-      );
+      // Vendor business data only. `display_name` (canonical personal name) is intentionally NOT
+      // written here — it belongs to the Universal Owanbe Profile.
+      await ref.read(vendorAuthMetadataUpdaterProvider)({
+        'business_name': businessName,
+        'vendor_category': categoryCsv,
+        'country': _selectedCountry,
+        'state': state,
+        'city': city,
+      });
 
-      try {
-        await ref.read(identityApiProvider).completeOnboarding(
-              displayName: displayName,
-              phoneE164: _phone.text.trim().isEmpty ? null : _phone.text.trim(),
-              workspace: 'vendor',
-            );
-      } catch (e) {
-        if (!_isApiUnreachable(e)) rethrow;
-        await ref.read(authSessionProvider.notifier).markOnboardingCompleteLocally(
-              displayName: displayName,
-            );
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Saved your vendor profile locally. API at ${OwambeApiAuth.resolveApiBase()} '
-              'was unreachable — complete sync when the API is back.',
-            ),
-            duration: const Duration(seconds: 6),
-          ),
-        );
-      }
+      // Workspace-scoped completion. The business name is the vendor record's own name; the
+      // business contact phone stays in vendor_profiles.contact_phone. Neither is sent as a
+      // personal identity field, so canonical users.display_name / users.phone_e164 are never
+      // overwritten. No offline "fake success": a failure here is surfaced to the user.
+      await ref.read(identityApiProvider).completeOnboarding(
+            displayName: businessName,
+            workspace: 'vendor',
+          );
 
       ref.invalidate(vendorWorkspaceProfileProvider);
       bumpVendorRevision(ref);
@@ -540,19 +569,30 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
   }
 
   String _friendlyError(Object error) {
+    if (error is VendorOfferingsApiException) {
+      return error.message;
+    }
     if (error is OwambeAuthRequiredException) {
       return 'Your session expired. Sign out and sign in again, then retry Create Vendor Business.';
     }
+    if (error is SocketException) {
+      return 'Cannot reach Owambe API at ${OwambeApiAuth.resolveApiBase()}. '
+          'Your vendor setup was not saved — check your connection and try again.';
+    }
     if (error is IdentityApiException) {
       final code = error.code.toUpperCase();
-      if (code.contains('401') || code == 'AUTH_REQUIRED' || code == 'INVALID_TOKEN') {
+      if (code.contains('401') || code == 'AUTH_REQUIRED' || code == 'INVALID_TOKEN' || code == 'UNAUTHORIZED') {
         return 'Authentication failed (401). Sign out and sign in again, then retry.';
       }
       if (code == 'HTTP_TIMEOUT') {
         return 'Request timed out talking to the API. Keep the Nest API running on '
             '${OwambeApiAuth.resolveApiBase()} and try again.';
       }
-      return error.message;
+      if (error.isApiUnavailable) {
+        return 'Cannot reach Owambe API at ${OwambeApiAuth.resolveApiBase()}. '
+            'Your vendor setup was not saved — check your connection and try again.';
+      }
+      return error.toString();
     }
     final raw = error.toString();
     if (raw.toLowerCase().contains('timed out') || raw.toLowerCase().contains('timeout')) {
@@ -567,15 +607,6 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
     } else {
       context.go(PortalRoutes.homeFor(UserRole.vendor));
     }
-  }
-
-  bool _isApiUnreachable(Object error) {
-    final raw = error.toString().toLowerCase();
-    return raw.contains('socket') ||
-        raw.contains('timeout') ||
-        raw.contains('connection') ||
-        raw.contains('failed host lookup') ||
-        raw.contains('clientexception');
   }
 
   Future<void> _pickTime({required bool opening}) async {
@@ -790,12 +821,6 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
           controller: _businessName,
           label: 'Business name',
           hint: 'E.g. Spice Palace Catering',
-        ),
-        const SizedBox(height: 16),
-        EosTextField(
-          controller: _displayName,
-          label: 'Display name (optional)',
-          hint: 'How you want to appear to organizers',
         ),
         const SizedBox(height: 16),
         EosTextField(
@@ -1240,7 +1265,6 @@ class _VendorOnboardingScreenState extends ConsumerState<VendorOnboardingScreen>
         ),
         const SizedBox(height: 16),
         _reviewRow('Business', _businessName.text.trim()),
-        _reviewRow('Display name', _displayName.text.trim().isEmpty ? '—' : _displayName.text.trim()),
         _reviewRow('Business types', _capabilityKeys.join(', ')),
         _reviewRow('Categories', _categories.join(', ')),
         _reviewRow('Location', [

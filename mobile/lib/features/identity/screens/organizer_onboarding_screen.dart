@@ -32,6 +32,59 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // Prefill from the canonical (universal) profile, then hydrate any saved in-progress
+    // organizer profile state (`GET /me/organizer-profile`). Values are saved ONLY to the
+    // organizer profile record; the canonical `users` row is never written from this screen.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final identity = ref.read(userIdentityProvider).valueOrNull;
+      if (identity != null && mounted) {
+        if (_phone.text.isEmpty && (identity.phoneE164 ?? '').isNotEmpty) {
+          _phone.text = identity.phoneE164!;
+        }
+        if (_displayName.text.isEmpty && identity.displayName.trim().isNotEmpty) {
+          _displayName.text = identity.displayName.trim();
+        }
+      }
+      await _hydrateSavedProgress();
+    });
+  }
+
+  Future<void> _hydrateSavedProgress() async {
+    try {
+      final raw = await ref.read(identityApiProvider).fetchOrganizerWorkspaceProfileRaw();
+      if (!mounted) return;
+      final savedName = (raw['displayName'] as String?)?.trim() ?? '';
+      final savedOrg = (raw['organizationName'] as String?)?.trim() ?? '';
+      final savedPhone = (raw['phoneE164'] as String?)?.trim() ?? '';
+      final step = (raw['onboardingStep'] as String?)?.trim() ?? '';
+      final emailVerifiedAt = raw['emailVerifiedAt'];
+      final phoneVerifiedAt = raw['phoneVerifiedAt'];
+
+      if (savedName.isNotEmpty) _displayName.text = savedName;
+      if (savedOrg.isNotEmpty) _organization.text = savedOrg;
+      if (savedPhone.isNotEmpty) _phone.text = savedPhone;
+
+      int? resumeStep;
+      if (step == 'organization') {
+        resumeStep = 3;
+      } else if (step == 'profile' && phoneVerifiedAt != null) {
+        resumeStep = 2;
+      } else if (step == 'phone' || (emailVerifiedAt != null && phoneVerifiedAt == null)) {
+        resumeStep = 1;
+      }
+      if (resumeStep != null && _step == 0 && !_busy) {
+        setState(() => _step = resumeStep!);
+      } else {
+        setState(() {});
+      }
+    } catch (_) {
+      // Best-effort hydration: if offline or unmocked in isolated step-by-step tests, start cleanly at step 0.
+    }
+  }
+
+  @override
   void dispose() {
     _displayName.dispose();
     _organization.dispose();
@@ -40,6 +93,7 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
   }
 
   Future<void> _markEmailVerified() async {
+    if (_busy) return;
     final session = ref.read(authSessionProvider);
     if (session == null) return;
     setState(() {
@@ -52,8 +106,10 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
             markEmailVerified: true,
             onboardingStep: 'phone',
           );
+      if (!mounted) return;
       setState(() => _step = 1);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -61,6 +117,7 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
   }
 
   Future<void> _savePhone() async {
+    if (_busy) return;
     final session = ref.read(authSessionProvider);
     if (session == null) return;
     if (_phone.text.trim().isEmpty) {
@@ -78,8 +135,10 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
             markPhoneVerified: true,
             onboardingStep: 'profile',
           );
+      if (!mounted) return;
       setState(() => _step = 2);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -87,6 +146,7 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
   }
 
   Future<void> _saveProfile() async {
+    if (_busy) return;
     final session = ref.read(authSessionProvider);
     if (session == null) return;
     if (_displayName.text.trim().isEmpty) {
@@ -103,8 +163,10 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
             displayName: _displayName.text.trim(),
             onboardingStep: 'organization',
           );
+      if (!mounted) return;
       setState(() => _step = 3);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -112,6 +174,7 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
   }
 
   Future<void> _saveOrganization() async {
+    if (_busy) return;
     final session = ref.read(authSessionProvider);
     if (session == null) return;
     if (_organization.text.trim().isEmpty) {
@@ -137,6 +200,7 @@ class _OrganizerOnboardingScreenState extends ConsumerState<OrganizerOnboardingS
         context.go('/organizer');
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _busy = false);

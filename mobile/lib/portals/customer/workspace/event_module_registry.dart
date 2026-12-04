@@ -254,7 +254,7 @@ abstract final class EventModuleRegistry {
       subtitle: 'Create tickets, pricing, and sales',
       icon: Icons.confirmation_number_outlined,
       category: EventModuleCategory.commerce,
-      visible: (_) => true,
+      visible: (e) => e.isPublicTicketed,
       supportsQuickAction: true,
       onOpen: (c, id) => c.eventNav.openTicketsManage(id),
     ),

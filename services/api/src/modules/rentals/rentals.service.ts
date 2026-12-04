@@ -4,13 +4,16 @@ import {
   Injectable,
   Inject,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Pool, PoolClient } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
+import { CrmRealtimeBroadcastService } from '../../integrations/realtime/crm-realtime-broadcast.service';
 import type { CommerceActor } from '../commerce/commerce-auth.service';
 import { EventsAccessService } from '../events/events-access.service';
-import { isSelfRental, resolveRentalQuantity } from './rentals-buyer.util';
+import { isSelfRental, rentalBuyerContext, resolveRentalQuantity } from './rentals-buyer.util';
+import type { RentalBuyerKind } from './rentals-buyer.util';
 
 export type RentalPackageComponentView = {
   resourceId: string;
@@ -71,6 +74,8 @@ export type RentalBookingView = {
   deliveredAt: string | null;
   returnedAt: string | null;
   createdAt: string;
+  buyerKind: RentalBuyerKind;
+  buyerVendorId: string | null;
 };
 
 export type RentalBlackoutView = {
@@ -85,7 +90,80 @@ export class RentalsService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly access: EventsAccessService,
+    @Optional() private readonly crmRealtime?: CrmRealtimeBroadcastService,
   ) {}
+
+  private async resolveVendorOwnerUserId(tenantId: string, vendorId: string): Promise<string | null> {
+    const { rows } = await this.pool.query<{ owner_user_id: string | null }>(
+      `SELECT owner_user_id FROM vendors WHERE tenant_id = $1 AND id = $2::uuid`,
+      [tenantId, vendorId],
+    );
+    return rows[0]?.owner_user_id ?? null;
+  }
+
+  /** Signal-only SSE (REST remains authoritative). Uses existing CRM SSE transport. */
+  private emitRentalRealtime(opts: {
+    recipientUserId: string | null | undefined;
+    tenantId: string;
+    type: string;
+    bookingId: string;
+    dedupeKey: string;
+    eventId?: string;
+    sellerVendorId?: string;
+    buyerVendorId?: string | null;
+    catalogItemId?: string;
+    bookingStatus?: string;
+  }): void {
+    if (!this.crmRealtime?.isEnabled() || !opts.recipientUserId) return;
+    try {
+      this.crmRealtime.publishToUser(opts.recipientUserId, {
+        type: opts.type,
+        tenantId: opts.tenantId,
+        resource: { type: 'rental_booking', id: opts.bookingId },
+        revision: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        dedupeKey: opts.dedupeKey,
+        meta: {
+          eventId: opts.eventId,
+          sellerVendorId: opts.sellerVendorId,
+          buyerVendorId: opts.buyerVendorId ?? undefined,
+          catalogItemId: opts.catalogItemId,
+          bookingStatus: opts.bookingStatus,
+          vendorId: opts.sellerVendorId,
+        },
+      });
+    } catch {
+      /* delivery must never affect business response */
+    }
+  }
+
+  private async emitRentalLifecycleSignals(
+    tenantId: string,
+    booking: RentalBookingView,
+    type: string,
+  ): Promise<void> {
+    const sellerOwner = await this.resolveVendorOwnerUserId(tenantId, booking.vendorId);
+    const buyerOwner = booking.buyerVendorId
+      ? await this.resolveVendorOwnerUserId(tenantId, booking.buyerVendorId)
+      : null;
+    const recipients = new Set<string>();
+    if (sellerOwner) recipients.add(sellerOwner);
+    if (buyerOwner) recipients.add(buyerOwner);
+    for (const userId of recipients) {
+      this.emitRentalRealtime({
+        recipientUserId: userId,
+        tenantId,
+        type,
+        bookingId: booking.id,
+        dedupeKey: `rental_booking:${booking.id}:${booking.status}:${type}`,
+        eventId: booking.eventId,
+        sellerVendorId: booking.vendorId,
+        buyerVendorId: booking.buyerVendorId,
+        catalogItemId: booking.catalogItemId,
+        bookingStatus: booking.status,
+      });
+    }
+  }
 
   private async assertVendorOwns(actor: CommerceActor, vendorId: string) {
     const resolved = await this.access.resolveVendorId(actor.tenantId, actor.userId);
@@ -152,6 +230,8 @@ export class RentalsService {
     delivered_at: Date | null;
     returned_at: Date | null;
     created_at: Date;
+    buyer_kind?: string | null;
+    buyer_vendor_id?: string | null;
   }): RentalBookingView {
     return {
       id: row.id,
@@ -176,6 +256,8 @@ export class RentalsService {
       deliveredAt: row.delivered_at?.toISOString() ?? null,
       returnedAt: row.returned_at?.toISOString() ?? null,
       createdAt: row.created_at.toISOString(),
+      buyerKind: row.buyer_kind === 'vendor' ? 'vendor' : 'organizer',
+      buyerVendorId: row.buyer_vendor_id ?? null,
     };
   }
 
@@ -443,7 +525,8 @@ export class RentalsService {
               b.catalog_item_id, i.name AS item_name, i.category_slug, b.requester_name,
               b.quantity_requested, b.quantity_approved, b.counter_quantity, b.status,
               b.rental_fee_minor, b.deposit_minor, b.delivery_date, b.pickup_date,
-              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at
+              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at,
+              b.buyer_kind, b.buyer_vendor_id
        FROM rental_bookings b
        JOIN events e ON e.id = b.event_id
        JOIN vendors v ON v.id = b.vendor_id
@@ -485,7 +568,8 @@ export class RentalsService {
               b.catalog_item_id, i.name AS item_name, i.category_slug, b.requester_name,
               b.quantity_requested, b.quantity_approved, b.counter_quantity, b.status,
               b.rental_fee_minor, b.deposit_minor, b.delivery_date, b.pickup_date,
-              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at
+              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at,
+              b.buyer_kind, b.buyer_vendor_id
        FROM rental_bookings b
        JOIN events e ON e.id = b.event_id
        JOIN vendors v ON v.id = b.vendor_id
@@ -498,6 +582,7 @@ export class RentalsService {
   }
 
   async listMyBookings(actor: CommerceActor) {
+    const buyerVendorId = await this.access.tryResolveVendorId(actor.tenantId, actor.userId);
     const { rows } = await this.pool.query<{
       id: string;
       event_id: string;
@@ -521,19 +606,26 @@ export class RentalsService {
       delivered_at: Date | null;
       returned_at: Date | null;
       created_at: Date;
+      buyer_kind: string | null;
+      buyer_vendor_id: string | null;
     }>(
       `SELECT b.id, b.event_id, e.title AS event_title, b.vendor_id, v.business_name AS vendor_name,
               b.catalog_item_id, i.name AS item_name, i.category_slug, b.requester_name,
               b.quantity_requested, b.quantity_approved, b.counter_quantity, b.status,
               b.rental_fee_minor, b.deposit_minor, b.delivery_date, b.pickup_date,
-              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at
+              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at,
+              b.buyer_kind, b.buyer_vendor_id
        FROM rental_bookings b
        JOIN events e ON e.id = b.event_id
        JOIN vendors v ON v.id = b.vendor_id
        JOIN rental_catalog_items i ON i.id = b.catalog_item_id
-       WHERE b.tenant_id = $1 AND b.requester_user_id = $2::uuid
+       WHERE b.tenant_id = $1
+         AND (
+           b.requester_user_id = $2::uuid
+           OR ($3::uuid IS NOT NULL AND b.buyer_vendor_id = $3::uuid)
+         )
        ORDER BY b.created_at DESC`,
-      [actor.tenantId, actor.userId],
+      [actor.tenantId, actor.userId, buyerVendorId],
     );
     return { bookings: rows.map((r) => this.rowToBooking(r)) };
   }
@@ -594,13 +686,18 @@ export class RentalsService {
 
   async createVendorBuyerBooking(actor: CommerceActor, eventKey: string, body: Record<string, unknown>) {
     await this.assertVendorMayBuyForEvent(actor, eventKey);
+    // Buyer identity is always derived from the authenticated vendor — never from client body.
+    const buyerVendorId = await this.access.resolveVendorId(actor.tenantId, actor.userId);
     const requesterName = String(body.requesterName ?? '').trim() || 'Vendor buyer';
-    return this.createBooking(
+    const booking = await this.createBooking(
       actor.tenantId,
       eventKey,
       { ...body, requesterName, quantityRequested: body.quantityRequested ?? 1 },
       actor.userId,
+      buyerVendorId,
     );
+    await this.emitRentalLifecycleSignals(actor.tenantId, booking, 'rental_booking_incoming');
+    return booking;
   }
 
   async createBooking(
@@ -608,10 +705,18 @@ export class RentalsService {
     eventKey: string,
     body: Record<string, unknown>,
     userId?: string,
+    buyerVendorId?: string | null,
   ): Promise<RentalBookingView> {
     const event = await this.access.resolveEventRow(tenantId, eventKey, true);
-    const catalogItemId = String(body.catalogItemId ?? '');
-    const requesterName = String(body.requesterName ?? '').trim();
+    // Strip any client-supplied buyer provenance; only the authenticated vendor-buyer path may stamp it.
+    const {
+      buyerVendorId: _ignoredBuyerVendorId,
+      buyer_kind: _ignoredBuyerKind,
+      buyerKind: _ignoredBuyerKindCamel,
+      ...safeBody
+    } = body;
+    const catalogItemId = String(safeBody.catalogItemId ?? '');
+    const requesterName = String(safeBody.requesterName ?? '').trim();
     if (!catalogItemId) {
       throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Item and quantity required' });
     }
@@ -636,27 +741,36 @@ export class RentalsService {
     const item = items[0];
     if (!item) throw new NotFoundException({ code: 'ITEM_NOT_FOUND', message: 'Rental item not found' });
 
-    const qty = resolveRentalQuantity(item.is_package, Number(body.quantityRequested) || 0);
+    const qty = resolveRentalQuantity(item.is_package, Number(safeBody.quantityRequested) || 0);
     if (qty < 1) {
       throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Item and quantity required' });
     }
 
-    if (userId) {
-      const buyerVendorId = await this.access.tryResolveVendorId(tenantId, userId);
-      if (isSelfRental(buyerVendorId, item.vendor_id)) {
+    let resolvedBuyerVendorId = buyerVendorId ?? null;
+    if (userId && !resolvedBuyerVendorId) {
+      resolvedBuyerVendorId = await this.access.tryResolveVendorId(tenantId, userId);
+    }
+    if (userId || resolvedBuyerVendorId) {
+      if (isSelfRental(resolvedBuyerVendorId, item.vendor_id)) {
         throw new ForbiddenException({
           code: 'SELF_RENTAL_FORBIDDEN',
           message: 'A vendor cannot rent its own package',
         });
       }
     }
+    // Public/organizer booking path must not stamp vendor buyer provenance from incidental vendor ownership.
+    // Only an explicitly authenticated vendor-buyer id (5th arg) may set buyer_kind=vendor.
+    const buyer =
+      buyerVendorId != null && buyerVendorId !== ''
+        ? rentalBuyerContext(buyerVendorId)
+        : rentalBuyerContext(null);
 
     if (item.available_quantity < qty) {
       throw new UnprocessableEntityException({ code: 'INSUFFICIENT_STOCK', message: 'Not enough available units' });
     }
 
-    const deliveryDate = body.deliveryDate ? String(body.deliveryDate) : null;
-    const pickupDate = body.pickupDate ? String(body.pickupDate) : null;
+    const deliveryDate = safeBody.deliveryDate ? String(safeBody.deliveryDate) : null;
+    const pickupDate = safeBody.pickupDate ? String(safeBody.pickupDate) : null;
     if (deliveryDate) {
       const { rows: blocked } = await this.pool.query(
         `SELECT 1 FROM rental_blackout_dates
@@ -677,8 +791,9 @@ export class RentalsService {
     const { rows } = await this.pool.query<{ id: string }>(
       `INSERT INTO rental_bookings
          (tenant_id, event_id, vendor_id, catalog_item_id, requester_name, requester_user_id,
-          quantity_requested, rental_fee_minor, deposit_minor, delivery_date, pickup_date, delivery_address)
-       VALUES ($1, $2, $3::uuid, $4::uuid, $5, $6::uuid, $7, $8, $9, $10::date, $11::date, $12)
+          quantity_requested, rental_fee_minor, deposit_minor, delivery_date, pickup_date, delivery_address,
+          buyer_kind, buyer_vendor_id)
+       VALUES ($1, $2, $3::uuid, $4::uuid, $5, $6::uuid, $7, $8, $9, $10::date, $11::date, $12, $13, $14::uuid)
        RETURNING id`,
       [
         tenantId,
@@ -692,7 +807,9 @@ export class RentalsService {
         deposit,
         deliveryDate,
         pickupDate,
-        body.deliveryAddress ? String(body.deliveryAddress) : null,
+        safeBody.deliveryAddress ? String(safeBody.deliveryAddress) : null,
+        buyer.buyerKind,
+        buyer.buyerVendorId,
       ],
     );
 
@@ -771,7 +888,9 @@ export class RentalsService {
       client.release();
     }
     const list = await this.listVendorBookings(actor, vendorId);
-    return list.bookings.find((b) => b.id === bookingId)!;
+    const approved = list.bookings.find((b) => b.id === bookingId)!;
+    await this.emitRentalLifecycleSignals(actor.tenantId, approved, 'rental_booking_update');
+    return approved;
   }
 
   async counterBooking(actor: CommerceActor, vendorId: string, bookingId: string, counterQuantity: number) {
@@ -788,6 +907,7 @@ export class RentalsService {
     const list = await this.listVendorBookings(actor, vendorId);
     const booking = list.bookings.find((b) => b.id === bookingId);
     if (!booking) throw new NotFoundException({ code: 'BOOKING_NOT_FOUND', message: 'Booking not found' });
+    await this.emitRentalLifecycleSignals(actor.tenantId, booking, 'rental_booking_update');
     return booking;
   }
 
@@ -801,6 +921,7 @@ export class RentalsService {
     const list = await this.listVendorBookings(actor, vendorId);
     const booking = list.bookings.find((b) => b.id === bookingId);
     if (!booking) throw new NotFoundException({ code: 'BOOKING_NOT_FOUND', message: 'Booking not found' });
+    await this.emitRentalLifecycleSignals(actor.tenantId, booking, 'rental_booking_update');
     return booking;
   }
 
@@ -812,7 +933,9 @@ export class RentalsService {
       [actor.tenantId, vendorId, bookingId],
     );
     const list = await this.listVendorBookings(actor, vendorId);
-    return list.bookings.find((b) => b.id === bookingId)!;
+    const booking = list.bookings.find((b) => b.id === bookingId)!;
+    await this.emitRentalLifecycleSignals(actor.tenantId, booking, 'rental_booking_update');
+    return booking;
   }
 
   async markReturned(
@@ -861,7 +984,9 @@ export class RentalsService {
       client.release();
     }
     const list = await this.listVendorBookings(actor, vendorId);
-    return list.bookings.find((b) => b.id === bookingId)!;
+    const booking = list.bookings.find((b) => b.id === bookingId)!;
+    await this.emitRentalLifecycleSignals(actor.tenantId, booking, 'rental_booking_update');
+    return booking;
   }
 
   async getItemAvailability(tenantId: string, itemId: string, from: string, to: string) {

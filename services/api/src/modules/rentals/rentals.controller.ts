@@ -228,7 +228,21 @@ export class RentalsController {
     @Body() body: Record<string, unknown>,
     @CommerceActorParam() actor: CommerceActor,
   ) {
-    return this.rentals.createVendorBuyerBooking(actor!, eventId, body);
+    const booking = await this.rentals.createVendorBuyerBooking(actor!, eventId, body);
+    await this.attendeeServices.notifyRequesterOfStatus(
+      actor!.tenantId,
+      booking.id,
+      'service_booking_updated',
+      'Rental request submitted',
+      `${booking.itemName} — pending vendor confirmation.`,
+    );
+    await this.attendeeServices.notifySellerOfIncomingBooking(
+      actor!.tenantId,
+      booking.id,
+      'Incoming rental booking',
+      `${booking.itemName} was requested by a vendor buyer.`,
+    );
+    return booking;
   }
 
   @Public()
