@@ -1,0 +1,13 @@
+branch=rv_code
+root=C:/Users/HorizonPay/IIPS/owambe
+api_health=ok
+timestamp_utc=2026-11-25T23:48:18.1477610Z
+event|eecb69c1-7f6a-4e48-ae8a-f9e1f0e92145|TEST DATE|published
+pkg|66b92016-bc7e-4e49-92e3-13d376df8f5f|true|1|0|1|true
+System.Object[]
+pkg_count|1
+System.Object[]
+System.Object[]
+booking|6af5f788-1a8d-4663-ae5f-12af01961542|returned|vendor|f277e734-a036-4d96-9eb5-de3df8c259e5|ddaf7c26-9aa3-4fc7-8115-bf9879d34fdf|66b92016-bc7e-4e49-92e3-13d376df8f5f
+booking|202fa4ea-62c3-493f-9b2f-6bbd087f62e2|approved|organizer|null|ddaf7c26-9aa3-4fc7-8115-bf9879d34fdf|66b92016-bc7e-4e49-92e3-13d376df8f5f
+PREFLIGHT=PASS

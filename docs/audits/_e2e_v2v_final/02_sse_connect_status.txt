@@ -1,0 +1,6 @@
+buyer_connected=True
+seller_connected=True
+buyer_user=63863863-8638-4638-8638-638638638638
+seller_user=a1b2c3d4-e5f6-4789-a012-3456789abcde
+buyer_file=C:\Users\HorizonPay\IIPS\owambe\docs\audits\_e2e_v2v_final\02_sse_buyer_20261126_005011.txt
+seller_file=C:\Users\HorizonPay\IIPS\owambe\docs\audits\_e2e_v2v_final\02_sse_seller_20261126_005011.txt

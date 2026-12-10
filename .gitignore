@@ -10,3 +10,7 @@ node_modules/
 .phase10-gate-output.json
 owanbe/
 .tools/
+services/api/.uo08-local/
+mobile/assets/env/owanbe_config
+mobile/assets/env/owanbe_config.admin
+docs/audits/OWANBE_COMPLETE_ACCOUNT_CREDENTIAL_INVENTORY.md

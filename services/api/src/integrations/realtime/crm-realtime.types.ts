@@ -1,6 +1,7 @@
 /** Phase 3A CRM realtime envelope — signal only; REST remains authoritative. */
 export type CrmRealtimeResource = {
-  type: 'vendor_request' | 'vendor_change_request';
+  /** vendor_request / vendor_change_request = service CRM; rental_booking = rental lifecycle signal. */
+  type: 'vendor_request' | 'vendor_change_request' | 'rental_booking';
   id: string;
 };
 
@@ -31,6 +32,12 @@ export type CrmRealtimeEnvelope = {
     stage?: string;
     vendorRequestId?: string;
     changeType?: string;
+    /** Rental listing owner (seller). */
+    sellerVendorId?: string;
+    /** Procuring vendor when buyer_kind=vendor. */
+    buyerVendorId?: string;
+    catalogItemId?: string;
+    bookingStatus?: string;
   };
 };
 

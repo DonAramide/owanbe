@@ -1,5 +1,13 @@
 import type { OwanbeRole } from '../common/types/jwt-user';
 
+/**
+ * Catalog tenant UUID rule — identical to `TenantHeaderGuard`.
+ * RFC 4122 version 1–8, variant 8/9/a/b. Non-matching strings must never
+ * become an authenticated tenant identity.
+ */
+export const CATALOG_TENANT_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function getByPath(obj: Record<string, unknown>, path: string): unknown {
   const parts = path.split('.');
   let cur: unknown = obj;
@@ -36,9 +44,9 @@ export function extractTenantId(
   claimPath: string,
 ): string | undefined {
   const v = getByPath(payload, claimPath);
-  if (typeof v === 'string' && v.length > 0) return v;
+  if (typeof v === 'string' && CATALOG_TENANT_UUID_RE.test(v)) return v;
   const top = payload.tenant_id;
-  if (typeof top === 'string') return top;
+  if (typeof top === 'string' && CATALOG_TENANT_UUID_RE.test(top)) return top;
   return undefined;
 }
 

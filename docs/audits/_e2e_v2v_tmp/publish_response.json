@@ -1,0 +1,114 @@
+{
+    "id":  "eecb69c1-7f6a-4e48-ae8a-f9e1f0e92145",
+    "externalRef":  "evt_test_date",
+    "slug":  "test-date",
+    "title":  "TEST DATE",
+    "tagline":  "LAUGHTEE",
+    "description":  "NOTHING",
+    "city":  "Lagos",
+    "venue":  "Eko Hotels \u0026 Suites",
+    "category":  "Wedding",
+    "venueType":  "physical",
+    "tags":  [
+                 "outdoor"
+             ],
+    "bannerLabel":  "Default banner",
+    "mediaLabels":  [
+
+                    ],
+    "coverGradientStart":  4283116655,
+    "coverGradientEnd":  4292126803,
+    "status":  "published",
+    "startsAt":  "2026-10-21T05:30:00.000Z",
+    "endsAt":  "2026-10-24T11:30:00.000Z",
+    "isFeatured":  false,
+    "organizerId":  "bbcbfcf8-e5bc-4513-89d8-8545445c055e",
+    "createdAt":  "2026-08-18T09:55:48.486Z",
+    "updatedAt":  "2026-11-25T23:07:38.565Z",
+    "publishedAt":  "2026-11-25T23:07:38.563Z",
+    "eventAccessMode":  "PUBLIC_TICKETED",
+    "budgetMinor":  "500000000",
+    "expectedGuests":  150,
+    "venueName":  "Eko Hotels \u0026 Suites",
+    "venueAddress":  "1415 Adetokunbo Ademola Street, Victoria Island",
+    "venueLatitude":  null,
+    "venueLongitude":  null,
+    "googlePlaceId":  null,
+    "categorySlug":  "wedding",
+    "celebrantImageUrl":  null,
+    "galleryMedia":  [
+
+                     ],
+    "speakers":  [
+
+                 ],
+    "sponsors":  [
+
+                 ],
+    "faqs":  [
+
+             ],
+    "organizerName":  null,
+    "organizerContactEmail":  null,
+    "organizerContactPhone":  null,
+    "language":  "en",
+    "ageRestrictionMin":  18,
+    "listingVisibility":  "public",
+    "registrationEnabled":  true,
+    "checkInEnabled":  true,
+    "themeColor":  "#D4A853",
+    "requiredServices":  [
+                             "Venue",
+                             "Catering",
+                             "Decorator",
+                             "Photographer",
+                             "DJ",
+                             "Security",
+                             "Cake"
+                         ],
+    "venueDeferred":  false,
+    "state":  "Lagos",
+    "lga":  "Eti-Osa",
+    "selectedTemplateSlug":  null,
+    "ticketTiers":  [
+                        {
+                            "id":  "tier_1787047029613",
+                            "tierId":  "10bdc42d-6781-483e-aa64-63c76faf6d7f",
+                            "name":  "Regular",
+                            "description":  "General admission",
+                            "tierType":  "regular",
+                            "priceMinor":  "1500000",
+                            "currency":  "NGN",
+                            "capacity":  150,
+                            "remaining":  150,
+                            "salesPaused":  false,
+                            "visibility":  "publicListing",
+                            "salesStartAt":  null,
+                            "salesEndAt":  null,
+                            "benefits":  [
+
+                                         ],
+                            "accessLevel":  null,
+                            "perks":  [
+
+                                      ],
+                            "restrictions":  [
+
+                                             ],
+                            "archived":  false,
+                            "unlimitedCapacity":  false,
+                            "minQuantity":  1,
+                            "maxQuantity":  null,
+                            "maxPerUser":  null,
+                            "sortOrder":  0
+                        }
+                    ],
+    "attendees":  [
+
+                  ],
+    "attendeeCount":  0,
+    "buyersCount":  0,
+    "ordersCount":  0,
+    "revenueMinor":  "0",
+    "ticketsSold":  0
+}

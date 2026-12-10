@@ -1,6 +1,7 @@
 import { Injectable, Inject } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
+import { assertWorkspaceRole } from './workspace-role-gate';
 import type { UpsertOrganizerProfileDto } from './dto/upsert-organizer-profile.dto';
 
 export interface OrganizerVerificationDocumentView {
@@ -88,8 +89,11 @@ export class OrganizerProfileService {
     );
   }
 
+  /**
+   * Strictly read-only (UO-08 D3): never creates a row, grants a role or changes workspace status.
+   * Without a row, `toView(userId, null)` returns the established default representation.
+   */
   async getProfile(tenantId: string, userId: string): Promise<OrganizerWorkspaceProfileView> {
-    await this.ensureRow(tenantId, userId);
     const row = await this.loadRow(tenantId, userId);
     return this.toView(userId, row);
   }
@@ -98,11 +102,18 @@ export class OrganizerProfileService {
    * Upsert workspace fields on `organizer_profiles` only.
    * Never writes `users`, `attendee_profiles`, or `vendor_profiles`.
    */
+  /** 403 ORGANIZER_WORKSPACE_REQUIRED unless the user holds the organizer role. Read-only. */
+  async assertOrganizerWorkspace(userId: string): Promise<void> {
+    await assertWorkspaceRole(this.pool, userId, 'organizer', 'saving an organizer profile');
+  }
+
   async upsertProfile(
     tenantId: string,
     userId: string,
     dto: UpsertOrganizerProfileDto,
   ): Promise<OrganizerWorkspaceProfileView> {
+    // Phase F: role gate before ANY write (never grants a role, never creates a row on rejection).
+    await this.assertOrganizerWorkspace(userId);
     await this.ensureRow(tenantId, userId);
 
     const sets: string[] = [];

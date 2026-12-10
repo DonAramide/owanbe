@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, Inject, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Inject,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { normalizeE164Phone } from './phone.util';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
 import type { OwanbeRole } from '../../common/types/jwt-user';
@@ -26,6 +33,8 @@ export interface MeResponseDto {
   displayName: string | null;
   firstName: string | null;
   lastName: string | null;
+  /** Canonical personal phone (E.164), owned by `users.phone_e164`. */
+  phoneE164: string | null;
   avatarUrl: string | null;
   bio: string | null;
   occupation: string | null;
@@ -76,6 +85,7 @@ export class UsersService {
       display_name: string | null;
       first_name: string | null;
       last_name: string | null;
+      phone_e164: string | null;
       avatar_url: string | null;
       bio: string | null;
       occupation: string | null;
@@ -88,7 +98,7 @@ export class UsersService {
       last_active_workspace: string | null;
       roles: string[] | null;
     }>(
-      `SELECT u.id, u.email, u.display_name, u.first_name, u.last_name, u.avatar_url, u.bio,
+      `SELECT u.id, u.email, u.display_name, u.first_name, u.last_name, u.phone_e164, u.avatar_url, u.bio,
         u.occupation, u.company, u.interests, u.social_links,
         u.tenant_id, u.signup_portal_deprecated, u.onboarding_complete,
         u.last_active_workspace,
@@ -97,7 +107,7 @@ export class UsersService {
        LEFT JOIN user_roles ur ON ur.user_id = u.id
        LEFT JOIN roles r ON r.id = ur.role_id
        WHERE u.id = $1 AND u.tenant_id = $2
-       GROUP BY u.id, u.email, u.display_name, u.first_name, u.last_name, u.avatar_url, u.bio,
+       GROUP BY u.id, u.email, u.display_name, u.first_name, u.last_name, u.phone_e164, u.avatar_url, u.bio,
          u.occupation, u.company, u.interests, u.social_links,
          u.tenant_id, u.signup_portal_deprecated, u.onboarding_complete, u.last_active_workspace`,
       [userId, tenantId],
@@ -150,6 +160,17 @@ export class UsersService {
     if (dto.occupation !== undefined) push('occupation', this.trimOrNull(dto.occupation));
     if (dto.company !== undefined) push('company', this.trimOrNull(dto.company));
 
+    if (dto.phoneE164 !== undefined) {
+      const normalized = normalizeE164Phone(dto.phoneE164);
+      if (normalized === undefined) {
+        throw new BadRequestException({
+          code: 'INVALID_PHONE',
+          message: 'Enter a valid phone number in international format, e.g. +2348012345678',
+        });
+      }
+      push('phone_e164', normalized);
+    }
+
     if (dto.interests !== undefined) {
       const interests = dto.interests
         .map((i) => String(i).trim())
@@ -181,6 +202,33 @@ export class UsersService {
       const last = dto.lastName !== undefined ? this.trimOrNull(dto.lastName) : existing.last_name;
       const derived = [first, last].filter(Boolean).join(' ').trim();
       if (derived) push('display_name', derived);
+    }
+
+    // Universal profile completion — the ONLY path that sets users.onboarding_complete here.
+    // Ordinary partial edits (completeOnboarding omitted/false) never touch the flag.
+    if (dto.completeOnboarding === true) {
+      const mergedFirst = dto.firstName !== undefined ? this.trimOrNull(dto.firstName) : existing.first_name?.trim() || null;
+      const mergedLast = dto.lastName !== undefined ? this.trimOrNull(dto.lastName) : existing.last_name?.trim() || null;
+      let mergedDisplay: string | null;
+      if (dto.displayName !== undefined) {
+        mergedDisplay = this.trimOrNull(dto.displayName);
+      } else if (dto.firstName !== undefined || dto.lastName !== undefined) {
+        mergedDisplay = [mergedFirst, mergedLast].filter(Boolean).join(' ').trim() || existing.display_name?.trim() || null;
+      } else {
+        mergedDisplay = existing.display_name?.trim() || null;
+      }
+      const missing: string[] = [];
+      if (!mergedFirst) missing.push('firstName');
+      if (!mergedLast) missing.push('lastName');
+      if (!mergedDisplay) missing.push('displayName');
+      if (missing.length > 0) {
+        throw new UnprocessableEntityException({
+          code: 'PROFILE_INCOMPLETE',
+          message: 'First name, last name and display name are required to complete your profile',
+          missing,
+        });
+      }
+      sets.push('onboarding_complete = true');
     }
 
     if (sets.length === 0) {
@@ -373,6 +421,7 @@ export class UsersService {
       display_name: string | null;
       first_name: string | null;
       last_name: string | null;
+      phone_e164: string | null;
       avatar_url: string | null;
       bio: string | null;
       occupation: string | null;
@@ -393,6 +442,7 @@ export class UsersService {
       displayName: row.display_name,
       firstName: row.first_name,
       lastName: row.last_name,
+      phoneE164: row.phone_e164 ?? null,
       avatarUrl: row.avatar_url,
       bio: row.bio,
       occupation: row.occupation,

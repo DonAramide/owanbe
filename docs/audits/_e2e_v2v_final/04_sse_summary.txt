@@ -1,0 +1,5 @@
+SSE_BUYER connected=True channelUser=63863863-8638-4638-8638-638638638638 match=True bookingHits=8 resourceTypeHits=4 eventTypes=rental_booking_incoming,rental_booking_update len=3106 SSE_BUYER connected=True channelUser=63863863-8638-4638-8638-638638638638 match=True bookingHits=8 resourceTypeHits=4 eventTypes=rental_booking_incoming,rental_booking_update len=3106
+SSE_SELLER connected=True channelUser=a1b2c3d4-e5f6-4789-a012-3456789abcde match=True bookingHits=8 resourceTypeHits=4 eventTypes=rental_booking_incoming,rental_booking_update len=3106 SSE_SELLER connected=True channelUser=a1b2c3d4-e5f6-4789-a012-3456789abcde match=True bookingHits=8 resourceTypeHits=4 eventTypes=rental_booking_incoming,rental_booking_update len=3106
+buyer_file=C:\Users\HorizonPay\IIPS\owambe\docs\audits\_e2e_v2v_final\02_sse_buyer_20261126_005011.txt
+seller_file=C:\Users\HorizonPay\IIPS\owambe\docs\audits\_e2e_v2v_final\02_sse_seller_20261126_005011.txt
+booking_id=cf1e644b-7780-413a-93d4-16a0a88157f5

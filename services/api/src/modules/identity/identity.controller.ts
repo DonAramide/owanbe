@@ -1,7 +1,5 @@
-import { Body, Controller, Get, Param, Post, Put, Patch, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Patch } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
-import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { JwtUser } from '../../common/types/jwt-user';
 import { IdentityService } from './identity.service';
@@ -22,16 +20,15 @@ export class IdentityController {
     private readonly vendorProfile: VendorProfileService,
   ) {}
 
-  @Public()
   @Throttle({ strict: { limit: 20, ttl: 60_000 } })
   @Post('public/ticket-invitations/lookup')
   async lookupInvitations(
+    @CurrentUser() user: JwtUser,
     @Body() dto: LookupTicketInvitationsDto,
-    @Req() req: Request & { catalogTenantId?: string; tenantId?: string },
   ) {
-    const tenantId = req.tenantId ?? req.catalogTenantId!;
     const items = await this.identity.lookupTicketInvitations(
-      tenantId,
+      user.tenantId,
+      user.userId,
       dto.email,
       dto.phone,
     );
@@ -64,6 +61,8 @@ export class IdentityController {
     @CurrentUser() user: JwtUser,
     @Body() dto: UpsertOrganizerProfileDto,
   ) {
+    // Phase F: uniform 403 for every write-verb request without the organizer role (even a no-op body).
+    await this.organizerProfile.assertOrganizerWorkspace(user.userId);
     if (this.organizerProfile.hasOnboardingFields(dto)) {
       await this.identity.upsertOrganizerProfile(user.tenantId, user.userId, {
         displayName: dto.displayName,
@@ -86,6 +85,7 @@ export class IdentityController {
     @CurrentUser() user: JwtUser,
     @Body() dto: UpsertOrganizerProfileDto,
   ) {
+    await this.organizerProfile.assertOrganizerWorkspace(user.userId);
     if (this.organizerProfile.hasOnboardingFields(dto) && !this.organizerProfile.hasWorkspaceFields(dto)) {
       await this.identity.upsertOrganizerProfile(user.tenantId, user.userId, {
         displayName: dto.displayName,

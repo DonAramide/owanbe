@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException } from '@nestjs/common';
+import { Injectable, Inject, ForbiddenException } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
 import type { UpsertAttendeeProfileDto } from './dto/upsert-attendee-profile.dto';
@@ -26,13 +26,48 @@ export interface AttendeeProfileView {
 export class AttendeeProfileService {
   constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
 
+  /**
+   * Strictly read-only (UO-08 D3). Never creates a profile row, grants a role or changes workspace
+   * status. When no row exists the established default representation is returned
+   * (`onboardingStep: 'not_started'`, the same default the vendor workspace profile and the Flutter `AttendeeProfile` model use).
+   */
   async getProfile(tenantId: string, userId: string): Promise<AttendeeProfileView> {
-    await this.ensureRow(tenantId, userId);
     const row = await this.loadRow(tenantId, userId);
-    if (!row) {
-      throw new NotFoundException({ code: 'ATTENDEE_PROFILE_NOT_FOUND', message: 'Attendee profile not found' });
-    }
-    return this.toView(row);
+    return row ? this.toView(row) : this.defaultView(userId);
+  }
+
+  /** Default representation for a user without an `attendee_profiles` row (matches column defaults). */
+  private defaultView(userId: string): AttendeeProfileView {
+    return {
+      userId,
+      preferredDisplayName: null,
+      preferredEventCategories: [],
+      interests: [],
+      accessibilityRequirements: null,
+      dietaryPreferences: null,
+      emergencyContactName: null,
+      emergencyContactRelationship: null,
+      emergencyContactPhone: null,
+      notifyEmail: true,
+      notifySms: false,
+      notifyPush: true,
+      privacyShowToOrganizers: true,
+      privacyShowToAttendees: false,
+      onboardingStep: 'not_started',
+      activatedAt: null,
+    };
+  }
+
+  /** True only when the user already holds the `client` role (the attendee workspace). */
+  private async hasClientRole(userId: string): Promise<boolean> {
+    const { rows } = await this.pool.query<{ ok: number }>(
+      `SELECT 1 AS ok FROM user_roles ur
+         INNER JOIN roles r ON r.id = ur.role_id
+        WHERE ur.user_id = $1 AND r.code = 'client'
+        LIMIT 1`,
+      [userId],
+    );
+    return rows.length > 0;
   }
 
   async upsertProfile(
@@ -40,6 +75,14 @@ export class AttendeeProfileService {
     userId: string,
     dto: UpsertAttendeeProfileDto,
   ): Promise<AttendeeProfileView> {
+    // UO-08 D3: an attendee profile may only be created/updated by a user who already holds the
+    // client role. Rejected BEFORE any write, so an unauthorized call has no side effects.
+    if (!(await this.hasClientRole(userId))) {
+      throw new ForbiddenException({
+        code: 'ATTENDEE_WORKSPACE_REQUIRED',
+        message: 'Activate the Attendee workspace before saving an attendee profile',
+      });
+    }
     await this.ensureRow(tenantId, userId);
 
     const sets: string[] = [];
@@ -99,10 +142,16 @@ export class AttendeeProfileService {
     return this.getProfile(tenantId, userId);
   }
 
+  /**
+   * Only reached for users that hold the client role. Workspace activation always creates the
+   * row, so a client without a row is a legacy attendee that `WorkspaceService.loadUserContext`
+   * already treats as complete; the lazily created row therefore starts `complete` so that saving
+   * preferences can never demote a legacy active workspace to `in_progress`.
+   */
   private async ensureRow(tenantId: string, userId: string): Promise<void> {
     await this.pool.query(
-      `INSERT INTO attendee_profiles (tenant_id, user_id, onboarding_step, updated_at)
-       VALUES ($1, $2, 'in_progress', now())
+      `INSERT INTO attendee_profiles (tenant_id, user_id, onboarding_step, activated_at, updated_at)
+       VALUES ($1, $2, 'complete', now(), now())
        ON CONFLICT (tenant_id, user_id) DO NOTHING`,
       [tenantId, userId],
     );

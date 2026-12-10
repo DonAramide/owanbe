@@ -176,7 +176,7 @@ final rentalsApiProvider = Provider<RentalsApi>((ref) => RentalsApi());
 
 final rentalsRefreshProvider = StateProvider<int>((ref) => 0);
 
-void refreshRentals(WidgetRef ref) {
+void refreshRentals(dynamic ref) {
   ref.read(rentalsRefreshProvider.notifier).state++;
 }
 

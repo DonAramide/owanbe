@@ -7,6 +7,9 @@ import '../../../core/api/owambe_http_client.dart';
 import '../../../core/api/vendor_offerings_api.dart';
 import '../../../eos/eos.dart';
 import '../providers/vendor_providers.dart';
+import '../utils/vendor_capability_assignment.dart';
+import '../widgets/vendor_offerings_capability_empty_state.dart';
+import 'vendor_profile_edit_sheet.dart';
 
 /// Vendor-owned services (with blueprints) and rental packages.
 class VendorMyOfferingsScreen extends ConsumerStatefulWidget {
@@ -26,8 +29,8 @@ class _VendorMyOfferingsScreenState extends ConsumerState<VendorMyOfferingsScree
   String? _error;
   bool _loading = true;
 
-  bool get _service => (_config?['capabilityKeys'] as List?)?.contains('SERVICE_PROVIDER') == true;
-  bool get _rental => (_config?['capabilityKeys'] as List?)?.contains('RENTAL_PROVIDER') == true;
+  bool get _service => _config != null && offeringsConfigHasService(_config!);
+  bool get _rental => _config != null && offeringsConfigHasRental(_config!);
 
   @override
   void initState() {
@@ -66,10 +69,10 @@ class _VendorMyOfferingsScreenState extends ConsumerState<VendorMyOfferingsScree
       final rentalCats = await cfg.listPublicOfferingCategories(kind: 'rental');
       var packages = <Map<String, dynamic>>[];
       var services = <Map<String, dynamic>>[];
-      if ((config['capabilityKeys'] as List?)?.contains('SERVICE_PROVIDER') == true) {
+      if (offeringsConfigHasService(config)) {
         services = await off.listServices(vendorId);
       }
-      if ((config['capabilityKeys'] as List?)?.contains('RENTAL_PROVIDER') == true) {
+      if (offeringsConfigHasRental(config)) {
         packages = await off.listPackages(vendorId);
       }
       if (!mounted) return;
@@ -136,6 +139,17 @@ class _VendorMyOfferingsScreenState extends ConsumerState<VendorMyOfferingsScree
                         'Buyers rent the package, not arbitrary quantities. Price is stored on the existing rental catalogue.',
                         style: TextStyle(color: Colors.white54),
                       ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () => context.push('/vendor/rentals'),
+                          child: const Text(
+                            'View live stock & incoming bookings',
+                            style: TextStyle(color: EosColors.champagne),
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       FilledButton.tonal(
                         onPressed: () => _editPackage(context, null),
@@ -154,9 +168,11 @@ class _VendorMyOfferingsScreenState extends ConsumerState<VendorMyOfferingsScree
                         ),
                     ],
                     if (!_service && !_rental)
-                      const Text(
-                        'Select Service Provider and/or Rental Provider during onboarding (or ask support to assign capabilities).',
-                        style: TextStyle(color: Colors.white70),
+                      VendorOfferingsCapabilityEmptyState(
+                        onEnableCapabilities: () async {
+                          await showVendorProfileEditor(context, ref);
+                          if (mounted) await _reload();
+                        },
                       ),
                   ],
                 ),

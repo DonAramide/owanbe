@@ -1,10 +1,15 @@
-import { BadRequestException, Injectable, Inject } from '@nestjs/common';
+import { ForbiddenException, Injectable, Inject } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../../database/database.tokens';
+import { assertWorkspaceRole } from './workspace-role-gate';
 
+/**
+ * Authenticated discovery card for `POST /public/ticket-invitations/lookup`.
+ * Match set is bound to the caller's trusted `users` contacts in this tenant.
+ * Intentionally omits entitlement id and ticketCode — those are door credentials
+ * and belong only on authenticated entitlement/link responses.
+ */
 export interface TicketInvitationSummary {
-  id: string;
-  ticketCode: string;
   tierName: string;
   eventId: string;
   eventTitle: string;
@@ -46,23 +51,61 @@ export class IdentityService {
     return null;
   }
 
+  /**
+   * Trusted contacts come from the authenticated `users` row in this tenant.
+   * Request-body email/phone may only confirm those contacts — never override them.
+   */
+  private async resolveTrustedContacts(
+    tenantId: string,
+    userId: string,
+    requestedEmail: string | undefined,
+    requestedPhone: string | undefined,
+    mismatchNoun: 'lookup' | 'linking',
+  ): Promise<{ trustedEmail: string | null; trustedPhone: string | null } | null> {
+    const { rows: userRows } = await this.pool.query<{ email: string; phone_e164: string | null }>(
+      `SELECT email, phone_e164 FROM users WHERE id = $1 AND tenant_id = $2`,
+      [userId, tenantId],
+    );
+    const user = userRows[0];
+    if (!user) return null;
+
+    const trustedEmail = this.normalizeEmail(user.email);
+    const trustedPhone = this.normalizePhone(user.phone_e164 ?? undefined);
+    const requestedEmailNorm = this.normalizeEmail(requestedEmail);
+    const requestedPhoneNorm = this.normalizePhone(requestedPhone);
+    if (requestedEmailNorm && requestedEmailNorm !== trustedEmail) {
+      throw new ForbiddenException({
+        code: 'ENTITLEMENT_CONTACT_MISMATCH',
+        message: `Ticket ${mismatchNoun} email must match your authenticated account email`,
+      });
+    }
+    if (requestedPhoneNorm && requestedPhoneNorm !== trustedPhone) {
+      throw new ForbiddenException({
+        code: 'ENTITLEMENT_CONTACT_MISMATCH',
+        message: `Ticket ${mismatchNoun} phone must match your authenticated account phone`,
+      });
+    }
+    return { trustedEmail, trustedPhone };
+  }
+
   async lookupTicketInvitations(
     tenantId: string,
+    userId: string,
     email?: string,
     phone?: string,
   ): Promise<TicketInvitationSummary[]> {
-    const normEmail = this.normalizeEmail(email);
-    const normPhone = this.normalizePhone(phone);
-    if (!normEmail && !normPhone) {
-      throw new BadRequestException({
-        code: 'CONTACT_REQUIRED',
-        message: 'Enter an email address or phone number',
-      });
-    }
+    const contacts = await this.resolveTrustedContacts(
+      tenantId,
+      userId,
+      email,
+      phone,
+      'lookup',
+    );
+    if (!contacts) return [];
+    const { trustedEmail, trustedPhone } = contacts;
+    if (!trustedEmail && !trustedPhone) return [];
 
     const { rows } = await this.pool.query<{
-      id: string;
-      ticket_code: string;
       metadata: { tier_name?: string };
       event_id: string;
       status: string;
@@ -71,31 +114,22 @@ export class IdentityService {
       venue: string;
       starts_at: Date;
     }>(
-      `SELECT te.id, te.ticket_code, te.metadata, te.event_id, te.status::text,
+      `SELECT te.metadata, te.event_id, te.status::text,
               e.title, e.metadata->>'city' AS city, e.metadata->>'venue' AS venue, e.starts_at
        FROM ticket_entitlements te
        INNER JOIN events e ON e.id = te.event_id
        WHERE te.tenant_id = $1
          AND te.status = 'issued'
          AND (
-           ($2::text IS NOT NULL AND lower(te.guest_email) = $2)
-           OR ($3::text IS NOT NULL AND te.guest_phone_e164 = $3)
-           OR te.holder_user_id IN (
-             SELECT u.id FROM users u
-             WHERE u.tenant_id = $1
-               AND (
-                 ($2::text IS NOT NULL AND lower(u.email) = $2)
-                 OR ($3::text IS NOT NULL AND u.phone_e164 = $3)
-               )
-           )
+           ($3::text IS NOT NULL AND lower(te.guest_email) = $3)
+           OR ($4::text IS NOT NULL AND te.guest_phone_e164 = $4)
+           OR te.holder_user_id = $2
          )
        ORDER BY e.starts_at ASC`,
-      [tenantId, normEmail, normPhone],
+      [tenantId, userId, trustedEmail, trustedPhone],
     );
 
     return rows.map((r) => ({
-      id: r.id,
-      ticketCode: r.ticket_code,
       tierName: r.metadata?.tier_name ?? 'Ticket',
       eventId: r.event_id,
       eventTitle: r.title,
@@ -112,16 +146,21 @@ export class IdentityService {
     email?: string,
     phone?: string,
   ): Promise<{ linkedCount: number; entitlementIds: string[] }> {
-    const normEmail = this.normalizeEmail(email);
-    const normPhone = this.normalizePhone(phone);
-
-    const { rows: userRows } = await this.pool.query<{ email: string; phone_e164: string | null }>(
-      `SELECT email, phone_e164 FROM users WHERE id = $1 AND tenant_id = $2`,
-      [userId, tenantId],
+    const contacts = await this.resolveTrustedContacts(
+      tenantId,
+      userId,
+      email,
+      phone,
+      'linking',
     );
-    const user = userRows[0];
-    const matchEmail = normEmail ?? user?.email?.toLowerCase() ?? null;
-    const matchPhone = normPhone ?? user?.phone_e164 ?? null;
+    if (!contacts) {
+      return { linkedCount: 0, entitlementIds: [] };
+    }
+
+    const { trustedEmail, trustedPhone } = contacts;
+    if (!trustedEmail && !trustedPhone) {
+      return { linkedCount: 0, entitlementIds: [] };
+    }
 
     const { rows } = await this.pool.query<{ id: string }>(
       `UPDATE ticket_entitlements te
@@ -135,20 +174,9 @@ export class IdentityService {
          AND (
            ($3::text IS NOT NULL AND lower(te.guest_email) = $3)
            OR ($4::text IS NOT NULL AND te.guest_phone_e164 = $4)
-           OR (
-             te.holder_user_id IS NULL
-             AND EXISTS (
-               SELECT 1 FROM users u
-               WHERE u.id = $2 AND u.tenant_id = $1
-                 AND (
-                   ($3::text IS NOT NULL AND lower(u.email) = $3 AND lower(te.guest_email) = $3)
-                   OR ($4::text IS NOT NULL AND u.phone_e164 = $4 AND te.guest_phone_e164 = $4)
-                 )
-             )
-           )
          )
        RETURNING te.id`,
-      [tenantId, userId, matchEmail, matchPhone],
+      [tenantId, userId, trustedEmail, trustedPhone],
     );
 
     return { linkedCount: rows.length, entitlementIds: rows.map((r) => r.id) };
@@ -207,6 +235,10 @@ export class IdentityService {
       markPhoneVerified?: boolean;
     },
   ): Promise<OrganizerProfileView> {
+    // Phase F: this method creates `organizers` + `organizer_profiles` rows, so it is gated on the
+    // organizer role BEFORE the transaction opens. Roles are granted only by the authorized
+    // onboarding paths, never as a side effect here.
+    await assertWorkspaceRole(this.pool, userId, 'organizer', 'saving an organizer profile');
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -273,12 +305,10 @@ export class IdentityService {
         ],
       );
 
-      if (dto.displayName) {
-        await client.query(
-          `UPDATE users SET display_name = $3 WHERE id = $1 AND tenant_id = $2`,
-          [userId, tenantId, dto.displayName],
-        );
-      }
+      // UO-08 D1: organizer onboarding must never mutate the canonical user identity.
+      // `dto.displayName` / `dto.organizationName` are workspace values and live exclusively in
+      // organizer_profiles (and organizers). users.display_name/first_name/last_name/phone_e164
+      // are owned by the universal profile (PATCH /me/profile, POST /auth/complete-onboarding).
 
       await client.query('COMMIT');
     } catch (e) {

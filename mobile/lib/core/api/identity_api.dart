@@ -17,6 +17,23 @@ class IdentityApiException implements Exception {
   bool get isRoleMismatch => code.toUpperCase() == 'ROLE_MISMATCH';
   bool get isNotRegistered => code.toUpperCase() == 'NOT_REGISTERED';
   bool get isUserPersistFailed => code.toUpperCase() == 'USER_PERSIST_FAILED';
+  bool get isUnauthorized {
+    final c = code.toUpperCase();
+    return c == 'AUTH_REQUIRED' ||
+        c == 'INVALID_TOKEN' ||
+        c == 'UNAUTHORIZED' ||
+        c.contains('401');
+  }
+
+  bool get isForbidden {
+    final c = code.toUpperCase();
+    return c == 'FORBIDDEN' ||
+        c == 'ENTITLEMENT_CONTACT_MISMATCH' ||
+        c == 'TENANT_MISMATCH' ||
+        c.contains('403') ||
+        c.endsWith('_WORKSPACE_REQUIRED');
+  }
+
   bool get isApiUnavailable =>
       code.toUpperCase().startsWith('HTTP_') &&
       (code.contains('502') ||
@@ -53,6 +70,7 @@ class AuthMeResult {
     this.displayName,
     this.firstName,
     this.lastName,
+    this.phoneE164,
     this.avatarUrl,
     this.bio,
     this.occupation,
@@ -72,6 +90,8 @@ class AuthMeResult {
   final String? displayName;
   final String? firstName;
   final String? lastName;
+  /// Canonical personal phone (E.164) from `users.phone_e164`.
+  final String? phoneE164;
   final String? avatarUrl;
   final String? bio;
   final String? occupation;
@@ -86,10 +106,10 @@ class AuthMeResult {
   final String identityVersion;
 }
 
+/// Authenticated lookup card. Entitlement id and ticketCode are never parsed —
+/// those credentials are omitted from `POST /public/ticket-invitations/lookup`.
 class TicketInvitationSummary {
   const TicketInvitationSummary({
-    required this.id,
-    required this.ticketCode,
     required this.tierName,
     required this.eventId,
     required this.eventTitle,
@@ -99,8 +119,6 @@ class TicketInvitationSummary {
     required this.status,
   });
 
-  final String id;
-  final String ticketCode;
   final String tierName;
   final String eventId;
   final String eventTitle;
@@ -111,8 +129,6 @@ class TicketInvitationSummary {
 
   factory TicketInvitationSummary.fromJson(Map<String, dynamic> json) {
     return TicketInvitationSummary(
-      id: json['id'] as String,
-      ticketCode: json['ticketCode'] as String,
       tierName: json['tierName'] as String? ?? 'Ticket',
       eventId: json['eventId'] as String,
       eventTitle: json['eventTitle'] as String,
@@ -121,6 +137,26 @@ class TicketInvitationSummary {
       startsAt: DateTime.parse(json['startsAt'] as String),
       status: json['status'] as String? ?? 'issued',
     );
+  }
+}
+
+/// Client view of post-commit `metadataSync.status`. Absent/unknown never fail the primary op.
+enum MetadataSyncClientStatus { synced, deferred, skipped, absent, unrecognized }
+
+MetadataSyncClientStatus inspectMetadataSync(Object? body) {
+  if (body is! Map) return MetadataSyncClientStatus.absent;
+  final raw = body['metadataSync'];
+  if (raw == null) return MetadataSyncClientStatus.absent;
+  if (raw is! Map) return MetadataSyncClientStatus.unrecognized;
+  switch (raw['status']?.toString()) {
+    case 'synced':
+      return MetadataSyncClientStatus.synced;
+    case 'deferred':
+      return MetadataSyncClientStatus.deferred;
+    case 'skipped':
+      return MetadataSyncClientStatus.skipped;
+    default:
+      return MetadataSyncClientStatus.unrecognized;
   }
 }
 
@@ -155,11 +191,22 @@ class OrganizerProfileView {
   }
 }
 
+typedef AuthorizedHeadersLoader = Future<Map<String, String>> Function({
+  String? tenantId,
+  bool json,
+  bool refreshIfNeeded,
+});
+
 class IdentityApi {
-  IdentityApi({http.Client? client}) : _http = client ?? http.Client();
+  IdentityApi({
+    http.Client? client,
+    AuthorizedHeadersLoader? authorizedHeadersLoader,
+  })  : _http = client ?? http.Client(),
+        _authorizedHeaders = authorizedHeadersLoader ?? OwambeApiAuth.authorizedHeaders;
 
   static const _timeout = Duration(seconds: 45);
   final http.Client _http;
+  final AuthorizedHeadersLoader _authorizedHeaders;
 
   Future<http.Response> _get(Uri uri, {Map<String, String>? headers}) =>
       _request(() => _http.get(uri, headers: headers));
@@ -180,6 +227,11 @@ class IdentityApi {
       throw IdentityApiException(
         code: 'HTTP_CONNECTION',
         message: e.message.isNotEmpty ? e.message : 'Connection refused',
+      );
+    } on http.ClientException catch (e) {
+      throw IdentityApiException(
+        code: 'HTTP_CONNECTION',
+        message: e.message.isNotEmpty ? e.message : 'Connection failed',
       );
     } on TimeoutException {
       throw IdentityApiException(code: 'HTTP_TIMEOUT', message: 'Request timed out');
@@ -213,10 +265,7 @@ class IdentityApi {
   }) async {
     final res = await _post(
       _u('public/ticket-invitations/lookup'),
-      headers: {
-        ...OwambeApiAuth.publicHeaders(tenantId: _tenantId),
-        'Content-Type': 'application/json',
-      },
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
@@ -232,7 +281,7 @@ class IdentityApi {
   Future<int> linkEntitlements({String? email, String? phone}) async {
     final res = await _post(
       _u('me/ticket-entitlements/link'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
@@ -246,7 +295,7 @@ class IdentityApi {
   Future<OrganizerProfileView> fetchOrganizerProfile(AuthSession session) async {
     final res = await _get(
       _u('me/organizer-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     return OrganizerProfileView.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
@@ -263,7 +312,7 @@ class IdentityApi {
   }) async {
     final res = await _put(
       _u('me/organizer-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         if (displayName != null) 'displayName': displayName,
         if (organizationName != null) 'organizationName': organizationName,
@@ -281,7 +330,7 @@ class IdentityApi {
   Future<Map<String, dynamic>> fetchOrganizerWorkspaceProfileRaw() async {
     final res = await _get(
       _u('me/organizer-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -292,7 +341,7 @@ class IdentityApi {
   ) async {
     final res = await _patch(
       _u('me/organizer-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode(body),
     );
     if (res.statusCode >= 400) _throw(res);
@@ -303,7 +352,7 @@ class IdentityApi {
   Future<Map<String, dynamic>> fetchAttendeeProfileRaw() async {
     final res = await _get(
       _u('me/attendee-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -312,7 +361,7 @@ class IdentityApi {
   Future<Map<String, dynamic>> updateAttendeeProfileRaw(Map<String, dynamic> body) async {
     final res = await _put(
       _u('me/attendee-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode(body),
     );
     if (res.statusCode >= 400) _throw(res);
@@ -323,7 +372,7 @@ class IdentityApi {
   Future<Map<String, dynamic>> fetchVendorWorkspaceProfileRaw() async {
     final res = await _get(
       _u('me/vendor-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -334,7 +383,7 @@ class IdentityApi {
   ) async {
     final res = await _patch(
       _u('me/vendor-profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(
+      headers: await _authorizedHeaders(
         tenantId: _tenantId,
         refreshIfNeeded: true,
       ),
@@ -352,7 +401,7 @@ class IdentityApi {
   }) async {
     final res = await _patch(
       _u('me/vendor-services/$serviceId'),
-      headers: await OwambeApiAuth.authorizedHeaders(
+      headers: await _authorizedHeaders(
         tenantId: _tenantId,
         refreshIfNeeded: true,
       ),
@@ -369,7 +418,7 @@ class IdentityApi {
   Future<String?> resolveVendorId(AuthSession session) async {
     final res = await _get(
       _u('me/vendor-id'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -398,11 +447,13 @@ class IdentityApi {
     debugPrint('IdentityApi POST $uri');
     final res = await _post(
       uri,
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({'portal': portal}),
     );
     if (res.statusCode >= 400) _throw(res);
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    _observeMetadataSync(body, 'completeSignup');
+    return body;
   }
 
   Future<Map<String, dynamic>> validatePortal({required String portal}) async {
@@ -410,7 +461,7 @@ class IdentityApi {
     debugPrint('IdentityApi POST $uri');
     final res = await _post(
       uri,
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({'portal': portal}),
     );
     if (res.statusCode >= 400) _throw(res);
@@ -420,7 +471,7 @@ class IdentityApi {
   Future<AuthMeResult> fetchMe() async {
     final res = await _get(
       _u('auth/me'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     return _parseAuthMe(jsonDecode(res.body) as Map<String, dynamic>);
@@ -439,11 +490,18 @@ class IdentityApi {
     String? avatarUrl,
     bool clearAvatar = false,
     bool updateAvatar = false,
+    String? phoneE164,
+
+    /// Universal profile completion workflow only. When true the server validates the
+    /// required personal fields and sets `users.onboarding_complete` atomically.
+    bool completeOnboarding = false,
   }) async {
     final body = <String, dynamic>{
       if (firstName != null) 'firstName': firstName,
       if (lastName != null) 'lastName': lastName,
       if (displayName != null) 'displayName': displayName,
+      if (phoneE164 != null) 'phoneE164': phoneE164,
+      if (completeOnboarding) 'completeOnboarding': true,
       if (bio != null) 'bio': bio,
       if (occupation != null) 'occupation': occupation,
       if (company != null) 'company': company,
@@ -453,7 +511,7 @@ class IdentityApi {
     };
     final res = await _patch(
       _u('me/profile'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode(body),
     );
     if (res.statusCode >= 400) _throw(res);
@@ -466,7 +524,7 @@ class IdentityApi {
         : 'users/$userId/attendee-profile-card';
     final res = await _get(
       _u(path),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     return jsonDecode(res.body) as Map<String, dynamic>;
@@ -489,6 +547,7 @@ class IdentityApi {
       displayName: body['displayName'] as String?,
       firstName: body['firstName'] as String?,
       lastName: body['lastName'] as String?,
+      phoneE164: body['phoneE164'] as String?,
       avatarUrl: body['avatarUrl'] as String?,
       bio: body['bio'] as String?,
       occupation: body['occupation'] as String?,
@@ -509,7 +568,7 @@ class IdentityApi {
   Future<void> ensureUser({String? displayName}) async {
     final res = await _post(
       _u('auth/ensure-user'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         if (displayName != null && displayName.trim().isNotEmpty)
           'displayName': displayName.trim(),
@@ -521,7 +580,7 @@ class IdentityApi {
   Future<List<WorkspaceState>> fetchWorkspaces() async {
     final res = await _get(
       _u('me/workspaces'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
     );
     if (res.statusCode >= 400) _throw(res);
     final body = jsonDecode(res.body) as List<dynamic>;
@@ -534,20 +593,41 @@ class IdentityApi {
   }) async {
     final res = await _post(
       _u('me/roles/activate'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         'workspace': workspace,
         if (draft != null) 'draft': draft,
       }),
     );
     if (res.statusCode >= 400) _throw(res);
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    _observeMetadataSync(body, 'activateWorkspace');
+    return body;
+  }
+
+  Future<WorkspaceState> saveOnboardingDraft({
+    required String workspace,
+    Map<String, dynamic>? draft,
+    String? step,
+    int? completionPct,
+  }) async {
+    final res = await _patch(
+      _u('me/roles/$workspace/onboarding'),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
+      body: jsonEncode({
+        'draft': ?draft,
+        'step': ?step,
+        'completionPct': ?completionPct,
+      }),
+    );
+    if (res.statusCode >= 400) _throw(res);
+    return WorkspaceState.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   Future<void> setActiveWorkspace(String workspace) async {
     final res = await _post(
       _u('me/active-workspace'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({'workspace': workspace}),
     );
     if (res.statusCode >= 400) _throw(res);
@@ -560,7 +640,7 @@ class IdentityApi {
   }) async {
     final res = await _post(
       _u('auth/complete-onboarding'),
-      headers: await OwambeApiAuth.authorizedHeaders(tenantId: _tenantId),
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         if (displayName != null && displayName.trim().isNotEmpty) 'displayName': displayName.trim(),
         if (phoneE164 != null && phoneE164.trim().isNotEmpty) 'phoneE164': phoneE164.trim(),
@@ -568,5 +648,22 @@ class IdentityApi {
       }),
     );
     if (res.statusCode >= 400) _throw(res);
+    _observeMetadataSync(_tryDecodeJsonMap(res.body), 'completeOnboarding');
+  }
+
+  /// Logs recognized `metadataSync.status` only. Never throws; never retries.
+  void _observeMetadataSync(Object? body, String operation) {
+    final status = inspectMetadataSync(body);
+    debugPrint('IdentityApi $operation metadataSync: ${status.name}');
+  }
+
+  Map<String, dynamic>? _tryDecodeJsonMap(String raw) {
+    if (raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
   }
 }

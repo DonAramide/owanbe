@@ -47,9 +47,10 @@ export class WorkspaceController {
     return this.workspaces.saveOnboardingDraft(
       user,
       workspace,
-      dto.draft ?? {},
+      dto.draft,
       dto.step,
       dto.completionPct,
+      dto.resetProgress === true,
     );
   }
 

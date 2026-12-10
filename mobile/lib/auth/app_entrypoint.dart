@@ -1,3 +1,5 @@
+import '../identity/user_identity.dart';
+import '../identity/workspace_lifecycle.dart';
 import '../platform/bootstrap/bootstrap.dart';
 import '../router/experience_routes.dart';
 
@@ -55,8 +57,12 @@ abstract final class AppEntrypoint {
   }
 
   /// Post-splash / signed-in destination for this binary.
-  static String signedInDestination() {
+  ///
+  /// Delegates to [WorkspaceLifecycle.postLoginDestination] so cold start, sign-in and router
+  /// redirects share ONE decision. Cold start usually has no identity yet (null → Hub); the router
+  /// re-evaluates as soon as identity loads and sends first-time accounts to the universal profile.
+  static String signedInDestination({OwanbeUserIdentity? identity}) {
     if (isAdminApp) return ExperienceRoutes.adminHome;
-    return ExperienceRoutes.hub;
+    return WorkspaceLifecycle.postLoginDestination(identity);
   }
 }

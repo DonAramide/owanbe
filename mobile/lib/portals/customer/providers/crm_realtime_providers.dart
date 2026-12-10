@@ -5,12 +5,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../auth/auth_notifier.dart';
 import '../../../core/api/crm_sse_client.dart';
+import 'rentals_providers.dart';
 import 'vendor_crm_providers.dart';
 
 /// Feature flag — mirrors API `CRM_REALTIME_SSE`. Default true when unset.
+/// Returns false when `dotenv` has not been initialized (e.g. isolated widget harnesses).
 bool crmRealtimeSseEnabled() {
+  if (!dotenv.isInitialized) return false;
   final raw = (dotenv.env['CRM_REALTIME_SSE'] ?? 'true').trim().toLowerCase();
   return raw == 'true' || raw == '1' || raw == 'yes';
+}
+
+/// Routes a CRM SSE envelope to rental vs CRM refresh (unit-testable).
+void dispatchCrmRealtimeRefresh(
+  CrmRealtimeEnvelope evt, {
+  required void Function() onRentalBooking,
+  required void Function() onOther,
+}) {
+  if (evt.resourceType == 'rental_booking') {
+    onRentalBooking();
+  } else {
+    onOther();
+  }
 }
 
 void _crmMetric(String metric, [Map<String, String> fields = const {}]) {
@@ -34,6 +50,7 @@ final crmRealtimeLifecycleProvider = Provider<void>((ref) {
   Future<void> recoverViaRest() async {
     _crmMetric('crm_rest_recovery_refresh');
     refreshVendorCrm(ref);
+    refreshRentals(ref);
   }
 
   void handleEvent(CrmRealtimeEnvelope evt) {
@@ -62,7 +79,11 @@ final crmRealtimeLifecycleProvider = Provider<void>((ref) {
       'eventId': evt.eventId,
       'requestId': evt.resourceId,
     });
-    refreshVendorCrm(ref);
+    dispatchCrmRealtimeRefresh(
+      evt,
+      onRentalBooking: () => refreshRentals(ref),
+      onOther: () => refreshVendorCrm(ref),
+    );
   }
 
   final client = CrmSseClient(

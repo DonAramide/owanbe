@@ -22,7 +22,12 @@ class ProfileEditLayout extends StatelessWidget {
     this.cancelLabel = 'Cancel',
     this.showCancel = true,
     this.footer,
+    this.guardPop = true,
   });
+
+  /// When false, system/back navigation is never intercepted by the unsaved-changes dialog
+  /// (used by first-time onboarding where there is no "cancel" destination).
+  final bool guardPop;
 
   final String title;
   final String? subtitle;
@@ -44,7 +49,7 @@ class ProfileEditLayout extends StatelessWidget {
       builder: (context, _) {
         final saving = controller.isSaving;
         return PopScope(
-          canPop: !controller.isDirty || saving,
+          canPop: !guardPop || !controller.isDirty || saving,
           onPopInvokedWithResult: (didPop, _) async {
             if (didPop || saving) return;
             final discard = await showDiscardChangesDialog(context);

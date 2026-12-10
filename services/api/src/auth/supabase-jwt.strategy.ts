@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -10,9 +10,6 @@ import { extractJwtRoleHints, extractTenantId } from './jwt-payload.util';
 
 type JwtPayload = Record<string, unknown> & { sub?: string; email?: string };
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 function decodeJwtHeader(token: string): { alg?: string; kid?: string } {
   const [headerB64] = token.split('.');
   if (!headerB64) return {};
@@ -20,22 +17,40 @@ function decodeJwtHeader(token: string): { alg?: string; kid?: string } {
   return JSON.parse(json) as { alg?: string; kid?: string };
 }
 
+const jwtStrategyLogger = new Logger('SupabaseJwtStrategy');
+
 @Injectable()
 export class SupabaseJwtStrategy extends PassportStrategy(Strategy, 'supabase-jwt') {
   constructor(private readonly config: ConfigService<EnvVars, true>) {
     const secret = config.getOrThrow<string>('SUPABASE_JWT_SECRET');
-    const supabaseUrl = config.get('SUPABASE_URL', { infer: true })?.trim();
+    const supabaseUrl = config.get('SUPABASE_URL', { infer: true })?.trim() ?? '';
 
-    const jwksProvider =
+    const jwksUri =
       supabaseUrl.length > 0
-        ? jwksRsa.passportJwtSecret({
-            cache: true,
-            cacheMaxAge: 600_000,
-            rateLimit: true,
-            jwksRequestsPerMinute: 60,
-            jwksUri: `${supabaseUrl.replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`,
-          })
+        ? `${supabaseUrl.replace(/\/$/, '')}/auth/v1/.well-known/jwks.json`
         : null;
+
+    const jwksProvider = jwksUri
+      ? jwksRsa.passportJwtSecret({
+          cache: true,
+          cacheMaxAge: 600_000,
+          rateLimit: true,
+          jwksRequestsPerMinute: 60,
+          jwksUri,
+          handleSigningKeyError: (err, cb) => {
+            const message = err instanceof Error ? err.message : String(err);
+            // Do not log tokens or secrets — only the JWKS fetch/key failure reason.
+            jwtStrategyLogger.error(`JWKS signing key error (uri configured): ${message}`);
+            return cb(err);
+          },
+        })
+      : null;
+
+    if (!jwksUri) {
+      jwtStrategyLogger.warn(
+        'SUPABASE_URL is empty — ES256 Supabase access tokens cannot be verified via JWKS',
+      );
+    }
 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -52,7 +67,18 @@ export class SupabaseJwtStrategy extends PassportStrategy(Strategy, 'supabase-jw
             return done(null, secret);
           }
           if (jwksProvider && (header.alg === 'ES256' || header.kid)) {
-            return jwksProvider(_request as never, rawJwtToken, done);
+            return jwksProvider(
+              _request as never,
+              rawJwtToken,
+              (err: Error | null, key?: string | Buffer) => {
+                if (err) {
+                  jwtStrategyLogger.error(
+                    `ES256 JWT verification key lookup failed: ${err.message}`,
+                  );
+                }
+                return done(err, key);
+              },
+            );
           }
           return done(null, secret);
         } catch (err) {
@@ -63,26 +89,21 @@ export class SupabaseJwtStrategy extends PassportStrategy(Strategy, 'supabase-jw
     });
   }
 
-  validate(req: Request, payload: JwtPayload): JwtUser {
+  validate(_req: Request, payload: JwtPayload): JwtUser {
     const sub = payload.sub;
     if (!sub || typeof sub !== 'string') {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN', message: 'Missing sub' });
     }
     const tenantPath = this.config.get('JWT_TENANT_CLAIM_PATH', { infer: true });
     const rolesPath = this.config.get('JWT_ROLES_CLAIM_PATH', { infer: true });
-    let tenantId = extractTenantId(payload, tenantPath);
-    if (!tenantId) {
-      const headerRaw = req.headers['x-tenant-id'];
-      const header =
-        typeof headerRaw === 'string' && headerRaw.trim() ? headerRaw.trim() : undefined;
-      if (header && UUID_RE.test(header)) {
-        tenantId = header;
-      }
-    }
+    // Authenticated tenant identity comes only from a trusted JWT claim.
+    // X-Tenant-Id must never become an authenticated tenant merely because the claim is missing.
+    // (TenantHeaderGuard still compares an optional header against this claim for mismatch.)
+    const tenantId = extractTenantId(payload, tenantPath);
     if (!tenantId) {
       throw new UnauthorizedException({
         code: 'INVALID_TOKEN',
-        message: 'Missing tenant_id in JWT (configure app_metadata.tenant_id or X-Tenant-Id)',
+        message: 'Missing tenant_id in JWT (configure app_metadata.tenant_id)',
       });
     }
     const jwtRoleHints = extractJwtRoleHints(payload, rolesPath);

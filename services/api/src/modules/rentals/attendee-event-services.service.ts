@@ -268,7 +268,8 @@ export class AttendeeEventServicesService {
               b.catalog_item_id, i.name AS item_name, i.category_slug, b.requester_name,
               b.quantity_requested, b.quantity_approved, b.counter_quantity, b.status,
               b.rental_fee_minor, b.deposit_minor, b.delivery_date, b.pickup_date,
-              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at
+              b.delivery_address, b.damage_notes, b.delivered_at, b.returned_at, b.created_at,
+              b.buyer_kind, b.buyer_vendor_id
        FROM rental_bookings b
        JOIN events e ON e.id = b.event_id
        JOIN vendors v ON v.id = b.vendor_id
@@ -371,14 +372,20 @@ export class AttendeeEventServicesService {
     };
   }
 
-  /** Called from vendor status transitions. */
+  /** Called from vendor status transitions. Preserves buyer/seller/listing identity in notification data. */
   async notifyRequesterOfStatus(tenantId: string, bookingId: string, kind: string, title: string, body: string) {
     const { rows } = await this.pool.query<{
       requester_user_id: string | null;
       event_id: string;
       status: string;
+      vendor_id: string;
+      catalog_item_id: string;
+      buyer_kind: string | null;
+      buyer_vendor_id: string | null;
     }>(
-      `SELECT requester_user_id, event_id, status FROM rental_bookings
+      `SELECT requester_user_id, event_id, status, vendor_id, catalog_item_id,
+              buyer_kind, buyer_vendor_id
+       FROM rental_bookings
        WHERE tenant_id = $1 AND id = $2::uuid`,
       [tenantId, bookingId],
     );
@@ -389,6 +396,47 @@ export class AttendeeEventServicesService {
       bookingId,
       status: row.status,
       kind: 'rental',
+      sellerVendorId: row.vendor_id,
+      catalogItemId: row.catalog_item_id,
+      buyerKind: row.buyer_kind === 'vendor' ? 'vendor' : 'organizer',
+      buyerVendorId: row.buyer_vendor_id,
+    });
+  }
+
+  /** Notify selling vendor owner of a new incoming rental booking (same notifications store). */
+  async notifySellerOfIncomingBooking(
+    tenantId: string,
+    bookingId: string,
+    title: string,
+    body: string,
+  ) {
+    const { rows } = await this.pool.query<{
+      event_id: string;
+      status: string;
+      vendor_id: string;
+      catalog_item_id: string;
+      buyer_kind: string | null;
+      buyer_vendor_id: string | null;
+      seller_user_id: string | null;
+    }>(
+      `SELECT b.event_id, b.status, b.vendor_id, b.catalog_item_id, b.buyer_kind, b.buyer_vendor_id,
+              v.owner_user_id AS seller_user_id
+       FROM rental_bookings b
+       JOIN vendors v ON v.id = b.vendor_id AND v.tenant_id = b.tenant_id
+       WHERE b.tenant_id = $1 AND b.id = $2::uuid`,
+      [tenantId, bookingId],
+    );
+    const row = rows[0];
+    if (!row?.seller_user_id) return;
+    await this.notify(tenantId, row.seller_user_id, 'service_booking_updated', title, body, {
+      eventId: row.event_id,
+      bookingId,
+      status: row.status,
+      kind: 'rental',
+      sellerVendorId: row.vendor_id,
+      catalogItemId: row.catalog_item_id,
+      buyerKind: row.buyer_kind === 'vendor' ? 'vendor' : 'organizer',
+      buyerVendorId: row.buyer_vendor_id,
     });
   }
 
@@ -424,6 +472,8 @@ export class AttendeeEventServicesService {
     delivered_at: Date | null;
     returned_at: Date | null;
     created_at: Date;
+    buyer_kind?: string | null;
+    buyer_vendor_id?: string | null;
   }): RentalBookingView {
     return {
       id: r.id,
@@ -448,6 +498,8 @@ export class AttendeeEventServicesService {
       deliveredAt: r.delivered_at?.toISOString() ?? null,
       returnedAt: r.returned_at?.toISOString() ?? null,
       createdAt: r.created_at.toISOString(),
+      buyerKind: r.buyer_kind === 'vendor' ? 'vendor' : 'organizer',
+      buyerVendorId: r.buyer_vendor_id ?? null,
     };
   }
 

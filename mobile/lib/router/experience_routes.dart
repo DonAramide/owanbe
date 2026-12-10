@@ -6,6 +6,10 @@ import 'portal_routes.dart';
 /// Owanbe 2.0 experience routing — hub-first for Customer; Control Tower for Admin.
 abstract final class ExperienceRoutes {
   static const hub = '/hub';
+  /// Workspace selection ("Join Owanbe As") — child route of [hub] so back returns to the Hub.
+  static const joinWorkspace = '/hub/join';
+  /// First-time Universal Owanbe Profile (shared personal identity, once per account).
+  static const universalProfileOnboarding = '/onboarding/profile';
   /// Customer Flutter login (Unified Identity customer entry).
   static const auth = '/auth';
   /// Customer password-reset request. Public while logged out.
@@ -48,7 +52,10 @@ abstract final class ExperienceRoutes {
   }
 
   static bool isHubPath(String location) =>
-      location == hub || location == '/platform/home';
+      location == hub || location == joinWorkspace || location == '/platform/home';
+
+  static bool isUniversalProfilePath(String location) =>
+      location == universalProfileOnboarding;
 
   static bool isAuthPath(String location) =>
       location == auth || location == adminAuth;

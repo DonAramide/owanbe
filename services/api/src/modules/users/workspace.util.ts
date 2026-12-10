@@ -53,7 +53,6 @@ export function deriveWorkspaceStatus(input: {
   onboardingStep: string | null;
   profileCompletionPct: number;
   activatedAt: Date | null;
-  userOnboardingComplete: boolean;
 }): WorkspaceStateDto {
   if (input.userStatus !== 'active') {
     return {
@@ -67,7 +66,9 @@ export function deriveWorkspaceStatus(input: {
 
   const hasRole = hasWorkspaceRole(input.roles, input.workspace);
 
-  if (hasRole && (input.activatedAt || input.onboardingStep === 'complete' || input.userOnboardingComplete)) {
+  // Workspace completion is independent of the universal profile flag (`users.onboarding_complete`).
+  // A workspace is active only when its OWN record says so (activated_at or onboarding_step=complete).
+  if (hasRole && (input.activatedAt || input.onboardingStep === 'complete')) {
     return {
       workspace: input.workspace,
       status: 'active',

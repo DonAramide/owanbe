@@ -56,6 +56,23 @@ class ProfileValidators {
   static String? displayName(String? value) =>
       requiredMaxLength(value, maxDisplayName, label: 'Display name');
 
+  /// Optional personal phone. Empty is allowed; otherwise 10–15 digits with optional
+  /// leading `+` and common separators. The API normalizes to E.164 and is authoritative.
+  static String? optionalPhone(String? value) {
+    final t = (value ?? '').trim();
+    if (t.isEmpty) return null;
+    const message = 'Enter a valid phone number, e.g. +2348012345678';
+    if (RegExp(r'[A-Za-z]').hasMatch(t)) return message;
+    final compact = t.replaceAll(RegExp(r'[\s().-]'), '');
+    if (!RegExp(r'^\+?\d+$').hasMatch(compact)) return message;
+    final digits = compact.replaceAll('+', '');
+    if (digits.length < 10 || digits.length > 15) return message;
+    return null;
+  }
+
+  static String? requiredName(String? value, {required String label}) =>
+      requiredMaxLength(value, maxName, label: label);
+
   static String? bio(String? value) =>
       optionalMaxLength(value, maxBio, message: 'Bio must be $maxBio characters or less');
 
