@@ -23,11 +23,8 @@ import 'package:owambe/eos/eos.dart';
 import 'package:owambe/features/activation/screens/workspace_activation_screen.dart';
 import 'package:owambe/features/home/screens/join_owanbe_as_screen.dart';
 import 'package:owambe/features/identity/screens/organizer_onboarding_screen.dart';
-import 'package:owambe/features/organizer/models/organizer_workspace_profile.dart';
-import 'package:owambe/features/organizer/providers/organizer_profile_providers.dart';
 import 'package:owambe/features/organizer/screens/organizer_profile_edit_sheet.dart';
 import 'package:owambe/features/vendor/models/vendor_models.dart';
-import 'package:owambe/features/vendor/models/vendor_workspace_profile.dart';
 import 'package:owambe/features/vendor/providers/vendor_profile_providers.dart';
 import 'package:owambe/features/vendor/providers/vendor_providers.dart';
 import 'package:owambe/features/vendor/screens/vendor_onboarding_screen.dart';
@@ -36,10 +33,9 @@ import 'package:owambe/features/workspace/widgets/workspace_switcher.dart';
 import 'package:owambe/identity/identity_provider.dart';
 import 'package:owambe/identity/user_identity.dart';
 import 'package:owambe/identity/workspace_models.dart';
-import 'package:owambe/portals/attendee/models/attendee_profile.dart';
-import 'package:owambe/portals/attendee/providers/attendee_profile_providers.dart';
 import 'package:owambe/portals/attendee/screens/attendee_onboarding_screen.dart';
 import 'package:owambe/portals/attendee/screens/attendee_profile_edit_screen.dart';
+import 'package:owambe/profile/widgets/profile_edit_layout.dart';
 import 'package:owambe/router/experience_routes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -542,6 +538,99 @@ void main() {
           reason: 'reactivation must preserve saved onboarding draft',
         );
         expect(_location(router), ExperienceRoutes.onboardingFor(ExperienceWorkspace.vendor));
+      },
+    );
+
+    testWidgets(
+      'WorkspaceActivationScreen activates attendee workspace, preserves saved client draft across reactivation, and blocks double submit',
+      (tester) async {
+        _useLargeScreen(tester);
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final gate = Completer<void>();
+        final activateBodies = <Map<String, dynamic>>[];
+        Map<String, dynamic> serverDraft = {};
+
+        final api = IdentityApi(
+          authorizedHeadersLoader: _testAuthHeaders,
+          client: MockClient((req) async {
+            final decoded = req.body.isEmpty
+                ? null
+                : jsonDecode(req.body) as Map<String, dynamic>;
+            if (req.method == 'PATCH' && req.url.path.endsWith('/me/roles/client/onboarding')) {
+              if (decoded != null && decoded.containsKey('draft')) {
+                serverDraft = Map<String, dynamic>.from(decoded['draft'] as Map);
+              }
+              return http.Response(
+                jsonEncode({'workspace': 'client', 'status': 'in_progress'}),
+                200,
+              );
+            }
+            if (req.method == 'POST' && req.url.path.endsWith('/me/roles/activate')) {
+              activateBodies.add(Map<String, dynamic>.from(decoded ?? const {}));
+              await gate.future;
+              return http.Response(
+                jsonEncode({
+                  'workspace': 'client',
+                  'status': 'in_progress',
+                  'roles': ['client'],
+                }),
+                201,
+              );
+            }
+            return http.Response('{}', 200);
+          }),
+        );
+
+        await api.saveOnboardingDraft(
+          workspace: 'client',
+          draft: {'dietary': 'Vegan', 'categories': ['Concerts']},
+          step: 'in_progress',
+        );
+
+        final router = GoRouter(
+          initialLocation: ExperienceRoutes.activateFor(ExperienceWorkspace.attendee),
+          routes: [
+            GoRoute(
+              path: ExperienceRoutes.activateFor(ExperienceWorkspace.attendee),
+              builder: (_, _) => const WorkspaceActivationScreen(
+                workspace: ExperienceWorkspace.attendee,
+              ),
+            ),
+            GoRoute(
+              path: ExperienceRoutes.onboardingFor(ExperienceWorkspace.attendee),
+              builder: (_, _) => const Scaffold(body: Text('ATTENDEE ONBOARDING DEST')),
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              userIdentityProvider.overrideWith(_ConfigurableIdentityNotifier.new),
+              authSessionProvider.overrideWith(_ConfigurableAuthNotifier.new),
+              identityApiProvider.overrideWithValue(api),
+            ],
+            child: MaterialApp.router(theme: EosTheme.dark(), routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final btn = find.widgetWithText(FilledButton, 'Continue to Attendee setup');
+        await tester.tap(btn);
+        await tester.pump();
+        await tester.tap(find.byType(FilledButton), warnIfMissed: false);
+        await tester.pump();
+
+        expect(activateBodies, [
+          {'workspace': 'client'},
+        ]);
+        expect(serverDraft, {'dietary': 'Vegan', 'categories': ['Concerts']});
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(_location(router), ExperienceRoutes.onboardingFor(ExperienceWorkspace.attendee));
       },
     );
   });
@@ -1290,6 +1379,139 @@ void main() {
           patchPayloads.single['businessDescription'],
           'Updated full-production sound & lighting description',
         );
+      },
+    );
+
+    testWidgets(
+      'VendorProfileEditSheet recovers from initial GET 503 outage, handles 403 VENDOR_WORKSPACE_REQUIRED + double submit, and saves on retry',
+      (tester) async {
+        _useLargeScreen(tester);
+        var failInitialGet = true;
+        var failFirstPatch403 = true;
+        var holdPatch = false;
+        final patchGate = Completer<void>();
+        final patchPayloads = <Map<String, dynamic>>[];
+        final offeringsApi = _FakeVendorOfferingsApi()
+          ..storedCapabilities = {'SERVICE_PROVIDER'}
+          ..storedCategoryIds = ['cat-catering'];
+
+        final api = IdentityApi(
+          authorizedHeadersLoader: _testAuthHeaders,
+          client: MockClient((req) async {
+            if (req.method == 'GET' && req.url.path.endsWith('/me/vendor-profile')) {
+              if (failInitialGet) {
+                failInitialGet = false;
+                return http.Response('<html>Bad Gateway</html>', 503);
+              }
+              return _utf8Json({
+                'userId': 'u-phase-g',
+                'vendorId': 'ven-1',
+                'businessName': 'Eko Sound & Stage Rentals',
+                'category': 'Catering',
+                'businessDescription': 'Initial description',
+                'contactPhone': '+2348099990000',
+                'contactEmail': 'bookings@ekosound.ng',
+                'city': 'Lagos',
+                'state': 'Lagos',
+                'country': 'Nigeria',
+                'availableForBookings': true,
+                'onboardingStep': 'complete',
+              });
+            }
+            if (req.method == 'PATCH' && req.url.path.endsWith('/me/vendor-profile')) {
+              if (failFirstPatch403) {
+                failFirstPatch403 = false;
+                return _utf8Json({
+                  'code': 'VENDOR_WORKSPACE_REQUIRED',
+                  'message': 'Activate the Vendor workspace before saving a vendor profile',
+                }, 403);
+              }
+              if (holdPatch) await patchGate.future;
+              final decoded = jsonDecode(req.body) as Map<String, dynamic>;
+              patchPayloads.add(decoded);
+              return _utf8Json({
+                'userId': 'u-phase-g',
+                'vendorId': 'ven-1',
+                ...decoded,
+                'onboardingStep': 'complete',
+              });
+            }
+            return http.Response('{}', 200);
+          }),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              identityApiProvider.overrideWithValue(api),
+              eventConfigApiProvider.overrideWithValue(_FakeEventConfigApi()),
+              vendorOfferingsApiProvider.overrideWithValue(offeringsApi),
+              canonicalVendorIdProvider.overrideWith((ref) async => 'ven-1'),
+            ],
+            child: MaterialApp(
+              theme: EosTheme.dark(),
+              home: Builder(
+                builder: (ctx) => Scaffold(
+                  body: Consumer(
+                    builder: (ctx, ref, _) => FilledButton(
+                      onPressed: () => showVendorProfileEditor(ctx, ref),
+                      child: const Text('Edit Vendor'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit Vendor'));
+        await tester.pumpAndSettle();
+
+        // Initial GET 503 shows actionable Retry card.
+        expect(find.textContaining('Could not load vendor profile'), findsOneWidget);
+        await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Eko Sound & Stage Rentals'), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Eko Sound & Stage Rentals'),
+          'Eko Pro Sound & Lighting',
+        );
+        await tester.pump();
+
+        // First PATCH -> 403 VENDOR_WORKSPACE_REQUIRED, keeps unsaved edit intact.
+        final saveBtn = find.widgetWithText(FilledButton, 'Save profile');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Activate the Vendor workspace'), findsOneWidget);
+        expect(find.text('Eko Pro Sound & Lighting'), findsOneWidget);
+        expect(patchPayloads, isEmpty);
+
+        // Retry with double-tap while in flight -> single PATCH with businessName & contact preserved.
+        holdPatch = true;
+        await tester.tap(saveBtn);
+        await tester.pump();
+        final inFlightSaveButton = find.descendant(
+          of: find.byType(ProfileEditLayout),
+          matching: find.ancestor(
+            of: find.byType(CircularProgressIndicator),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(inFlightSaveButton, findsOneWidget);
+        expect(tester.widget<FilledButton>(inFlightSaveButton).onPressed, isNull);
+        await tester.tap(inFlightSaveButton, warnIfMissed: false);
+        await tester.pump();
+
+        patchGate.complete();
+        await tester.pumpAndSettle();
+
+        expect(patchPayloads, hasLength(1));
+        expect(patchPayloads.single['businessName'], 'Eko Pro Sound & Lighting');
+        expect(patchPayloads.single['contactPhone'], '+2348099990000');
+        expect(patchPayloads.single['contactEmail'], 'bookings@ekosound.ng');
       },
     );
   });

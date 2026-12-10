@@ -165,26 +165,32 @@ describe('D2b - saveOnboardingDraft preserves stored draft when draft is omitted
     completionPct?: number,
   ) {
     const captured: Captured[] = [];
+    const respond = async (sql: string, params: unknown[] = []) => {
+      captured.push({ sql, params });
+      if (/FROM users WHERE id/.test(sql)) {
+        return {
+          rows: [
+            {
+              id: user.userId,
+              tenant_id: user.tenantId,
+              email: user.email,
+              display_name: 'Ada',
+              status: 'active',
+              onboarding_complete: true,
+            },
+          ],
+        };
+      }
+      if (/FROM user_roles/.test(sql)) return { rows: [{ code: workspace }] };
+      return { rows: [] };
+    };
+    const client = {
+      query: respond,
+      release: jest.fn(),
+    };
     const pool = {
-      query: async (sql: string, params: unknown[] = []) => {
-        captured.push({ sql, params });
-        if (/FROM users WHERE id/.test(sql)) {
-          return {
-            rows: [
-              {
-                id: user.userId,
-                tenant_id: user.tenantId,
-                email: user.email,
-                display_name: 'Ada',
-                status: 'active',
-                onboarding_complete: true,
-              },
-            ],
-          };
-        }
-        if (/FROM user_roles/.test(sql)) return { rows: [{ code: workspace }] };
-        return { rows: [] };
-      },
+      query: respond,
+      connect: async () => client,
     };
     const svc = new WorkspaceService(pool as never, {} as never, {} as never);
     await svc.saveOnboardingDraft(user, workspace, draft, step, completionPct);
@@ -198,7 +204,9 @@ describe('D2b - saveOnboardingDraft preserves stored draft when draft is omitted
       const upsert = captured.find((c) => new RegExp(`INSERT INTO ${table}`).test(c.sql))!;
       expect(upsert).toBeDefined();
       expect(upsert.sql).toMatch(
-        new RegExp(`onboarding_draft = COALESCE\\(\\$3::jsonb, ${table}\\.onboarding_draft\\)`),
+        new RegExp(
+          `onboarding_draft = CASE[\\s\\S]*COALESCE\\(\\$3::jsonb, ${table}\\.onboarding_draft\\)`,
+        ),
       );
       expect(upsert.params[2]).toBeNull();
       expect(upsert.params[3]).toBe('business');

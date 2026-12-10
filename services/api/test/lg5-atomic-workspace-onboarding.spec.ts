@@ -649,6 +649,25 @@ function createHarness() {
         input,
       });
     }),
+    // Mirrors production syncUserAppMetadataReliable (bounded retries → deferred, never throws).
+    syncUserAppMetadataReliable: jest.fn(async (input: unknown, options?: { maxAttempts?: number }) => {
+      const maxAttempts = options?.maxAttempts ?? 3;
+      let lastError: string | undefined;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          await supabaseAdmin.syncUserAppMetadata(input);
+          return { status: 'synced' as const, attempts: attempt };
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+        }
+      }
+      return {
+        status: 'deferred' as const,
+        attempts: maxAttempts,
+        code: 'METADATA_SYNC_DEFERRED' as const,
+        lastError,
+      };
+    }),
   };
   const workspaces = new WorkspaceService(pg as never, rolesService as never, supabaseAdmin as never);
   const signup = new AuthSignupService(
@@ -908,18 +927,25 @@ describe('LG5 — Atomic workspace onboarding completion (completeOnboarding <->
       },
     );
 
-    it('if Supabase app_metadata sync fails AFTER commit, DB remains consistent (not partial) and retry succeeds idempotently', async () => {
+    it('if Supabase app_metadata sync fails AFTER commit, DB remains consistent; API succeeds with metadataSync.deferred; retry syncs idempotently', async () => {
       const h = createHarness();
       const u = makeUser('88888888-9999-4000-8111-222222222222', 'supafail@brand.test');
       h.pg.seedUser({ userId: u.userId, email: u.email });
 
-      h.supabaseAdmin.syncUserAppMetadata.mockRejectedValueOnce(
+      // Exhaust immediate retries (default 3) then defer — must NOT fail the API after COMMIT.
+      h.supabaseAdmin.syncUserAppMetadata.mockRejectedValue(
         new Error('Supabase metadata sync failed: HTTP 503'),
       );
 
       await expect(
         h.signup.completeOnboarding(u, { workspace: 'vendor', displayName: 'Resilient Vendor' }),
-      ).rejects.toThrow(/Supabase metadata sync failed/);
+      ).resolves.toMatchObject({
+        userId: u.userId,
+        metadataSync: expect.objectContaining({
+          status: 'deferred',
+          code: 'METADATA_SYNC_DEFERRED',
+        }),
+      });
 
       // DB committed atomically (no partial state):
       expect(h.pg.committed.vendors).toHaveLength(1);
@@ -929,15 +955,21 @@ describe('LG5 — Atomic workspace onboarding completion (completeOnboarding <->
         (await h.workspaces.listWorkspaces(TENANT, u.userId)).find((s) => s.workspace === 'vendor')
           ?.status,
       ).toBe('active');
+      expect(h.supabaseAdmin.syncUserAppMetadata).toHaveBeenCalledTimes(3);
 
-      // Retry completes external sync without duplicating any DB rows:
+      // Idempotent business retry after Supabase recovers:
+      h.supabaseAdmin.syncUserAppMetadata.mockReset();
+      h.supabaseAdmin.syncUserAppMetadata.mockResolvedValue(undefined);
       await expect(
         h.signup.completeOnboarding(u, { workspace: 'vendor' }),
-      ).resolves.toMatchObject({ userId: u.userId });
+      ).resolves.toMatchObject({
+        userId: u.userId,
+        metadataSync: expect.objectContaining({ status: 'synced' }),
+      });
       expect(h.pg.committed.vendors).toHaveLength(1);
       expect(h.pg.committed.vendorProfiles.size).toBe(1);
       expect(h.pg.committed.userRoles.size).toBe(1);
-      expect(h.supabaseAdmin.syncUserAppMetadata).toHaveBeenCalledTimes(2);
+      expect(h.supabaseAdmin.syncUserAppMetadata).toHaveBeenCalledTimes(1);
     });
   });
 

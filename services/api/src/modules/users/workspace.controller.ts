@@ -50,6 +50,7 @@ export class WorkspaceController {
       dto.draft,
       dto.step,
       dto.completionPct,
+      dto.resetProgress === true,
     );
   }
 

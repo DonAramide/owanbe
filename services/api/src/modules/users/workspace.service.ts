@@ -18,6 +18,8 @@ import {
   type WorkspaceStateDto,
 } from './workspace.util';
 import { resolveSignupPortalForMetadata } from './portal.util';
+import type { MetadataSyncOutcome } from '../../integrations/supabase/supabase-metadata-sync.types';
+import { assertWorkspaceRole } from '../identity/workspace-role-gate';
 
 /**
  * UO-08 D2: SQL parameter for an optional onboarding draft on (re)activation.
@@ -40,6 +42,8 @@ export interface ActivateWorkspaceResult {
   workspace: WorkspaceCode;
   status: WorkspaceStateDto['status'];
   roles: OwanbeRole[];
+  /** Post-commit Supabase app_metadata mirror status (DB is authoritative). */
+  metadataSync?: MetadataSyncOutcome;
 }
 
 @Injectable()
@@ -185,7 +189,8 @@ export class WorkspaceService {
     const roles = await this.loadRoleCodes(user.userId);
     const row = await this.findUserById(user.tenantId, user.userId);
 
-    await this.supabaseAdmin.syncUserAppMetadata({
+    // Post-commit only: never surface ordinary failure after DB success (J4 / Phase M).
+    const metadataSync = await this.supabaseAdmin.syncUserAppMetadataReliable({
       userId: user.userId,
       tenantId: user.tenantId,
       roles,
@@ -200,55 +205,151 @@ export class WorkspaceService {
       workspace,
       status: state.status,
       roles,
+      metadataSync,
     };
   }
 
+  /**
+   * Persist workspace onboarding draft / progress.
+   *
+   * Intended semantics (Phase L / J3):
+   * - Durable completion = `activated_at IS NOT NULL` OR `onboarding_step = 'complete'`
+   *   (not inferred from percentage alone).
+   * - Ordinary edits + backward navigation before completion: step/pct overwrite via COALESCE.
+   * - Completed workspace: step/pct are preserved unless `resetProgress` is explicitly true
+   *   (stale/delayed/concurrent draft requests must not silently regress completion).
+   * - Explicit reset: clears `activated_at` and applies provided step/pct/draft.
+   * - Draft payload before completion: omitted/null → preserve; explicit object (including `{}`) → replace.
+   * - Draft payload after completion: preserved unless `resetProgress` is explicitly true
+   *   (stale post-complete JSON must not poison a later reset).
+   * - Authorization: required workspace role (403 `*_WORKSPACE_REQUIRED`); no role grant.
+   * - Concurrency: same per-user advisory xact lock as activate/completeOnboarding.
+   */
   async saveOnboardingDraft(
     user: JwtUser,
     workspace: WorkspaceCode,
-    draft?: Record<string, unknown>,
+    draft?: Record<string, unknown> | null,
     step?: string,
     completionPct?: number,
+    resetProgress = false,
   ): Promise<WorkspaceStateDto> {
+    await assertWorkspaceRole(this.pool, user.userId, workspace, 'saving an onboarding draft');
     await this.ensureUser(user);
-    const serializedDraft = draft !== undefined ? JSON.stringify(draft) : null;
+    // Omitted or null draft → SQL NULL → COALESCE preserves stored draft.
+    // Explicit object (including {}) → replace stored draft.
+    const serializedDraft =
+      draft === undefined || draft === null ? null : JSON.stringify(draft);
+    const reset = resetProgress === true;
 
-    switch (workspace) {
-      case 'client':
-        await this.pool.query(
-          `INSERT INTO attendee_profiles (tenant_id, user_id, onboarding_draft, onboarding_step, updated_at)
-           VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, 'in_progress'), now())
-           ON CONFLICT (tenant_id, user_id) DO UPDATE SET
-             onboarding_draft = COALESCE($3::jsonb, attendee_profiles.onboarding_draft),
-             onboarding_step = COALESCE($4, attendee_profiles.onboarding_step),
-             updated_at = now()`,
-          [user.tenantId, user.userId, serializedDraft, step ?? null],
-        );
-        break;
-      case 'organizer':
-        await this.pool.query(
-          `INSERT INTO organizer_profiles (tenant_id, user_id, onboarding_draft, onboarding_step, profile_completion_pct, updated_at)
-           VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, 'profile'), COALESCE($5, 0), now())
-           ON CONFLICT (tenant_id, user_id) DO UPDATE SET
-             onboarding_draft = COALESCE($3::jsonb, organizer_profiles.onboarding_draft),
-             onboarding_step = COALESCE($4, organizer_profiles.onboarding_step),
-             profile_completion_pct = COALESCE($5, organizer_profiles.profile_completion_pct),
-             updated_at = now()`,
-          [user.tenantId, user.userId, serializedDraft, step ?? null, completionPct ?? null],
-        );
-        break;
-      case 'vendor':
-        await this.pool.query(
-          `INSERT INTO vendor_profiles (tenant_id, user_id, onboarding_draft, onboarding_step, profile_completion_pct, updated_at)
-           VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, 'personal'), COALESCE($5, 0), now())
-           ON CONFLICT (tenant_id, user_id) DO UPDATE SET
-             onboarding_draft = COALESCE($3::jsonb, vendor_profiles.onboarding_draft),
-             onboarding_step = COALESCE($4, vendor_profiles.onboarding_step),
-             profile_completion_pct = COALESCE($5, vendor_profiles.profile_completion_pct),
-             updated_at = now()`,
-          [user.tenantId, user.userId, serializedDraft, step ?? null, completionPct ?? null],
-        );
-        break;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await this.lockUserWorkspaceWrites(client, user.userId);
+
+      switch (workspace) {
+        case 'client':
+          await client.query(
+            `INSERT INTO attendee_profiles (tenant_id, user_id, onboarding_draft, onboarding_step, updated_at)
+             VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, 'in_progress'), now())
+             ON CONFLICT (tenant_id, user_id) DO UPDATE SET
+               onboarding_draft = CASE
+                 WHEN $5::boolean THEN COALESCE($3::jsonb, attendee_profiles.onboarding_draft)
+                 WHEN attendee_profiles.activated_at IS NOT NULL
+                   OR attendee_profiles.onboarding_step = 'complete'
+                 THEN attendee_profiles.onboarding_draft
+                 ELSE COALESCE($3::jsonb, attendee_profiles.onboarding_draft)
+               END,
+               onboarding_step = CASE
+                 WHEN $5::boolean THEN COALESCE($4, attendee_profiles.onboarding_step)
+                 WHEN attendee_profiles.activated_at IS NOT NULL
+                   OR attendee_profiles.onboarding_step = 'complete'
+                 THEN attendee_profiles.onboarding_step
+                 ELSE COALESCE($4, attendee_profiles.onboarding_step)
+               END,
+               activated_at = CASE
+                 WHEN $5::boolean THEN NULL
+                 ELSE attendee_profiles.activated_at
+               END,
+               updated_at = now()`,
+            [user.tenantId, user.userId, serializedDraft, step ?? null, reset],
+          );
+          break;
+        case 'organizer':
+          await client.query(
+            `INSERT INTO organizer_profiles (tenant_id, user_id, onboarding_draft, onboarding_step, profile_completion_pct, updated_at)
+             VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, 'profile'), COALESCE($5, 0), now())
+             ON CONFLICT (tenant_id, user_id) DO UPDATE SET
+               onboarding_draft = CASE
+                 WHEN $6::boolean THEN COALESCE($3::jsonb, organizer_profiles.onboarding_draft)
+                 WHEN organizer_profiles.activated_at IS NOT NULL
+                   OR organizer_profiles.onboarding_step = 'complete'
+                 THEN organizer_profiles.onboarding_draft
+                 ELSE COALESCE($3::jsonb, organizer_profiles.onboarding_draft)
+               END,
+               onboarding_step = CASE
+                 WHEN $6::boolean THEN COALESCE($4, organizer_profiles.onboarding_step)
+                 WHEN organizer_profiles.activated_at IS NOT NULL
+                   OR organizer_profiles.onboarding_step = 'complete'
+                 THEN organizer_profiles.onboarding_step
+                 ELSE COALESCE($4, organizer_profiles.onboarding_step)
+               END,
+               profile_completion_pct = CASE
+                 WHEN $6::boolean THEN COALESCE($5, organizer_profiles.profile_completion_pct)
+                 WHEN organizer_profiles.activated_at IS NOT NULL
+                   OR organizer_profiles.onboarding_step = 'complete'
+                 THEN organizer_profiles.profile_completion_pct
+                 ELSE COALESCE($5, organizer_profiles.profile_completion_pct)
+               END,
+               activated_at = CASE
+                 WHEN $6::boolean THEN NULL
+                 ELSE organizer_profiles.activated_at
+               END,
+               updated_at = now()`,
+            [user.tenantId, user.userId, serializedDraft, step ?? null, completionPct ?? null, reset],
+          );
+          break;
+        case 'vendor':
+          await client.query(
+            `INSERT INTO vendor_profiles (tenant_id, user_id, onboarding_draft, onboarding_step, profile_completion_pct, updated_at)
+             VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, 'personal'), COALESCE($5, 0), now())
+             ON CONFLICT (tenant_id, user_id) DO UPDATE SET
+               onboarding_draft = CASE
+                 WHEN $6::boolean THEN COALESCE($3::jsonb, vendor_profiles.onboarding_draft)
+                 WHEN vendor_profiles.activated_at IS NOT NULL
+                   OR vendor_profiles.onboarding_step = 'complete'
+                 THEN vendor_profiles.onboarding_draft
+                 ELSE COALESCE($3::jsonb, vendor_profiles.onboarding_draft)
+               END,
+               onboarding_step = CASE
+                 WHEN $6::boolean THEN COALESCE($4, vendor_profiles.onboarding_step)
+                 WHEN vendor_profiles.activated_at IS NOT NULL
+                   OR vendor_profiles.onboarding_step = 'complete'
+                 THEN vendor_profiles.onboarding_step
+                 ELSE COALESCE($4, vendor_profiles.onboarding_step)
+               END,
+               profile_completion_pct = CASE
+                 WHEN $6::boolean THEN COALESCE($5, vendor_profiles.profile_completion_pct)
+                 WHEN vendor_profiles.activated_at IS NOT NULL
+                   OR vendor_profiles.onboarding_step = 'complete'
+                 THEN vendor_profiles.profile_completion_pct
+                 ELSE COALESCE($5, vendor_profiles.profile_completion_pct)
+               END,
+               activated_at = CASE
+                 WHEN $6::boolean THEN NULL
+                 ELSE vendor_profiles.activated_at
+               END,
+               updated_at = now()`,
+            [user.tenantId, user.userId, serializedDraft, step ?? null, completionPct ?? null, reset],
+          );
+          break;
+      }
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
 
     const states = await this.listWorkspaces(user.tenantId, user.userId);

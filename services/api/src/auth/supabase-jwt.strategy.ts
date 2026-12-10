@@ -10,9 +10,6 @@ import { extractJwtRoleHints, extractTenantId } from './jwt-payload.util';
 
 type JwtPayload = Record<string, unknown> & { sub?: string; email?: string };
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 function decodeJwtHeader(token: string): { alg?: string; kid?: string } {
   const [headerB64] = token.split('.');
   if (!headerB64) return {};
@@ -92,26 +89,21 @@ export class SupabaseJwtStrategy extends PassportStrategy(Strategy, 'supabase-jw
     });
   }
 
-  validate(req: Request, payload: JwtPayload): JwtUser {
+  validate(_req: Request, payload: JwtPayload): JwtUser {
     const sub = payload.sub;
     if (!sub || typeof sub !== 'string') {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN', message: 'Missing sub' });
     }
     const tenantPath = this.config.get('JWT_TENANT_CLAIM_PATH', { infer: true });
     const rolesPath = this.config.get('JWT_ROLES_CLAIM_PATH', { infer: true });
-    let tenantId = extractTenantId(payload, tenantPath);
-    if (!tenantId) {
-      const headerRaw = req.headers['x-tenant-id'];
-      const header =
-        typeof headerRaw === 'string' && headerRaw.trim() ? headerRaw.trim() : undefined;
-      if (header && UUID_RE.test(header)) {
-        tenantId = header;
-      }
-    }
+    // Authenticated tenant identity comes only from a trusted JWT claim.
+    // X-Tenant-Id must never become an authenticated tenant merely because the claim is missing.
+    // (TenantHeaderGuard still compares an optional header against this claim for mismatch.)
+    const tenantId = extractTenantId(payload, tenantPath);
     if (!tenantId) {
       throw new UnauthorizedException({
         code: 'INVALID_TOKEN',
-        message: 'Missing tenant_id in JWT (configure app_metadata.tenant_id or X-Tenant-Id)',
+        message: 'Missing tenant_id in JWT (configure app_metadata.tenant_id)',
       });
     }
     const jwtRoleHints = extractJwtRoleHints(payload, rolesPath);

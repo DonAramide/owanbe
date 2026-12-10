@@ -1,4 +1,14 @@
-import { IsIn, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class EnsureUserDto {
   @IsOptional()
@@ -27,7 +37,19 @@ export class SaveWorkspaceOnboardingDto {
   step?: string;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
   completionPct?: number;
+
+  /**
+   * Explicit authorized restart/reset of workspace onboarding progress.
+   * When true, clears activated_at and allows step/pct overwrite after completion.
+   * Omitted/false: completed workspaces ignore regressive step/pct (stale-safe).
+   */
+  @IsOptional()
+  @IsBoolean()
+  resetProgress?: boolean;
 }
 
 export class SetActiveWorkspaceDto {

@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../auth/auth_notifier.dart';
 import '../../../core/api/guest_invitations_api.dart';
+import '../../../core/api/identity_api.dart';
+import '../../../core/api/owanbe_api_auth.dart';
 import '../../../core/api/persistence_providers.dart';
 import '../../../core/api/ticket_commerce_api.dart';
 import '../../../features/home/providers/living_home_providers.dart';
@@ -47,18 +49,21 @@ final attendeePendingRsvpProvider = Provider.autoDispose<AsyncValue<List<GuestIn
 final attendeePendingTicketInvitationsProvider =
     FutureProvider.autoDispose<List<CustomerInvitationCard>>((ref) async {
   final session = ref.watch(authSessionProvider);
-  if (session == null || (session.email == null || session.email!.isEmpty)) {
+  if (session == null) {
     return const [];
   }
-  final ownedIds = (await ref.watch(attendeeTicketsSyncProvider.future)).map((t) => t.id).toSet();
+  final ownedEventIds =
+      (await ref.watch(attendeeTicketsSyncProvider.future)).map((t) => t.eventId).toSet();
   try {
     final api = ref.read(identityApiProvider);
-    final found = await api.lookupInvitations(email: session.email);
+    // Contacts are resolved from the authenticated user record on the API.
+    // Do not send session email/phone — body contacts cannot override trusted identity.
+    final found = await api.lookupInvitations();
     return found
-        .where((e) => !ownedIds.contains(e.id))
+        .where((e) => !ownedEventIds.contains(e.eventId))
         .map(
           (e) => CustomerInvitationCard(
-            id: e.id,
+            id: e.eventId,
             eventTitle: e.eventTitle,
             eventId: e.eventId,
             startsAt: e.startsAt,
@@ -68,6 +73,11 @@ final attendeePendingTicketInvitationsProvider =
           ),
         )
         .toList();
+  } on OwambeAuthRequiredException {
+    return const [];
+  } on IdentityApiException catch (e) {
+    if (e.isUnauthorized || e.isForbidden) return const [];
+    return const [];
   } catch (_) {
     return const [];
   }

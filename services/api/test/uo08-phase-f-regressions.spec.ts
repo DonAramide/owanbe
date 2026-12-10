@@ -232,7 +232,13 @@ describe('LG5 - completeOnboarding is a single transaction', () => {
       }),
     };
     const roles = { invalidate: jest.fn() };
-    const admin = { syncUserAppMetadata: jest.fn(async () => undefined) };
+    const admin = {
+      syncUserAppMetadata: jest.fn(async (_input?: unknown) => undefined),
+      syncUserAppMetadataReliable: jest.fn(async (input?: unknown) => {
+        await admin.syncUserAppMetadata(input);
+        return { status: 'synced' as const, attempts: 1 };
+      }),
+    };
     const workspaces = new WorkspaceService(pool as never, roles as never, admin as never);
     jest.spyOn(workspaces, 'ensureUser').mockResolvedValue(undefined as never);
     const svc = new AuthSignupService(pool as never, roles as never, admin as never, workspaces);

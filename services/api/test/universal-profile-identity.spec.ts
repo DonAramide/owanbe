@@ -415,7 +415,13 @@ describe('AuthSignupService.completeOnboarding (UO-06: workspace data cannot ove
       ensureVendorBusinessRow: jest.fn(async () => 'ven-1'),
     };
     const roles = { invalidate: jest.fn() };
-    const admin = { syncUserAppMetadata: jest.fn(async () => undefined) };
+    const admin = {
+      syncUserAppMetadata: jest.fn(async (_input?: unknown) => undefined),
+      syncUserAppMetadataReliable: jest.fn(async (input?: unknown) => {
+        await admin.syncUserAppMetadata(input);
+        return { status: 'synced' as const, attempts: 1 };
+      }),
+    };
     const svc = new AuthSignupService(pool as never, roles as never, admin as never, workspaces as never);
     const userWrites = () =>
       queries.filter((q) => /UPDATE users/i.test(q.sql));

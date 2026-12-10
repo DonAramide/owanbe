@@ -11,6 +11,7 @@ import { PG_POOL } from '../../database/database.tokens';
 import type { JwtUser, OwanbeRole } from '../../common/types/jwt-user';
 import { RolesService } from '../../roles/roles.service';
 import { SupabaseAdminService } from '../../integrations/supabase/supabase-admin.service';
+import type { MetadataSyncOutcome } from '../../integrations/supabase/supabase-metadata-sync.types';
 import { WorkspaceService } from './workspace.service';
 import { workspacePrimaryRole, type WorkspaceCode } from './workspace.util';
 import {
@@ -28,6 +29,8 @@ export interface CompleteSignupResult {
   signupPortal: SignupPortal;
   onboardingComplete: boolean;
   isNewRegistration: boolean;
+  /** Post-commit Supabase app_metadata mirror status (DB is authoritative). */
+  metadataSync?: MetadataSyncOutcome;
 }
 
 export interface ValidatePortalResult {
@@ -83,6 +86,7 @@ export class AuthSignupService {
 
     const client = await this.pool.connect();
     let isNewRegistration = false;
+    let row: UserRow | null = null;
     try {
       await client.query('BEGIN');
 
@@ -94,7 +98,7 @@ export class AuthSignupService {
         });
       }
 
-      let row = await this.findUserById(client, user.tenantId, user.userId);
+      row = await this.findUserById(client, user.tenantId, user.userId);
       const existingRoles = row ? await this.loadRoleCodes(client, row.id) : [];
 
       if (row?.signup_portal_deprecated && row.signup_portal_deprecated !== portal) {
@@ -151,32 +155,44 @@ export class AuthSignupService {
       }
 
       await client.query('COMMIT');
-
-      const roles = await this.loadRoleCodes(this.pool, row.id);
-      this.rolesService.invalidate(user.tenantId, user.userId);
-
-      await this.supabaseAdmin.syncUserAppMetadata({
-        userId: user.userId,
-        tenantId: user.tenantId,
-        roles,
-        signupPortal: row.signup_portal_deprecated ?? portal,
-        onboardingComplete: row.onboarding_complete,
-      });
-
-      return {
-        userId: row.id,
-        portal,
-        roles,
-        signupPortal: (row.signup_portal_deprecated ?? portal) as SignupPortal,
-        onboardingComplete: row.onboarding_complete,
-        isNewRegistration,
-      };
     } catch (err) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        /* connection already broken; the original error is what matters */
+      }
       throw err;
     } finally {
       client.release();
     }
+
+    if (!row) {
+      throw new UnprocessableEntityException({
+        code: 'SIGNUP_INCOMPLETE',
+        message: 'Signup transaction completed without a user row',
+      });
+    }
+
+    // Post-commit side effects only — sync failure must not look like signup failure (J4 / Phase M).
+    const roles = await this.loadRoleCodes(this.pool, row.id);
+    this.rolesService.invalidate(user.tenantId, user.userId);
+    const metadataSync = await this.supabaseAdmin.syncUserAppMetadataReliable({
+      userId: user.userId,
+      tenantId: user.tenantId,
+      roles,
+      signupPortal: row.signup_portal_deprecated ?? portal,
+      onboardingComplete: row.onboarding_complete,
+    });
+
+    return {
+      userId: row.id,
+      portal,
+      roles,
+      signupPortal: (row.signup_portal_deprecated ?? portal) as SignupPortal,
+      onboardingComplete: row.onboarding_complete,
+      isNewRegistration,
+      metadataSync,
+    };
   }
 
   async validatePortal(user: JwtUser, portal: SignupPortal): Promise<ValidatePortalResult> {
@@ -306,7 +322,7 @@ export class AuthSignupService {
 
     this.rolesService.invalidate(tenantId, row.id);
     const roles = await this.loadRoleCodes(this.pool, row.id);
-    await this.supabaseAdmin.syncUserAppMetadata({
+    const metadataSync = await this.supabaseAdmin.syncUserAppMetadataReliable({
       userId: row.id,
       tenantId,
       roles,
@@ -321,6 +337,7 @@ export class AuthSignupService {
       signupPortal: targetPortal,
       onboardingComplete,
       isNewRegistration: false,
+      metadataSync,
     };
   }
 
@@ -345,9 +362,10 @@ export class AuthSignupService {
    *    broken socket so the root error propagates) and releases `client` in `finally`.
    * 3. **Post-commit external side effects (strictly outside the transaction, only after `COMMIT`):**
    *    Invalidates `RolesService` cache, reloads committed roles and `users` state from `PG_POOL`,
-   *    and synchronises Supabase Auth `app_metadata` via `SupabaseAdminService.syncUserAppMetadata`
-   *    so external state can never advance ahead of a rolled-back database transaction or hold open
-   *    database locks across an outbound HTTP call.
+   *    and synchronises Supabase Auth `app_metadata` via
+   *    `SupabaseAdminService.syncUserAppMetadataReliable` (bounded retries + deferred same-process
+   *    recovery). Sync transport failures never convert a committed primary operation into an
+   *    ordinary API failure; the response includes `metadataSync` status instead.
    */
   async completeOnboarding(
     user: JwtUser,
@@ -356,7 +374,7 @@ export class AuthSignupService {
       phoneE164?: string;
       workspace?: WorkspaceCode;
     },
-  ): Promise<{ userId: string; onboardingComplete: boolean }> {
+  ): Promise<{ userId: string; onboardingComplete: boolean; metadataSync?: MetadataSyncOutcome }> {
     let row = await this.findUserById(this.pool, user.tenantId, user.userId);
     if (!row) {
       await this.workspaces.ensureUser(user, input?.workspace ? undefined : input?.displayName);
@@ -418,7 +436,8 @@ export class AuthSignupService {
     this.rolesService.invalidate(user.tenantId, user.userId);
     const roles = await this.loadRoleCodes(this.pool, user.userId);
     const refreshed = await this.findUserById(this.pool, user.tenantId, user.userId);
-    await this.supabaseAdmin.syncUserAppMetadata({
+    // Post-commit only: DB success must not be returned as an ordinary API failure (J4 / Phase M).
+    const metadataSync = await this.supabaseAdmin.syncUserAppMetadataReliable({
       userId: user.userId,
       tenantId: user.tenantId,
       roles,
@@ -429,6 +448,7 @@ export class AuthSignupService {
     return {
       userId: user.userId,
       onboardingComplete: refreshed?.onboarding_complete ?? true,
+      metadataSync,
     };
   }
 

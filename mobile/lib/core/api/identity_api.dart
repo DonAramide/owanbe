@@ -17,6 +17,23 @@ class IdentityApiException implements Exception {
   bool get isRoleMismatch => code.toUpperCase() == 'ROLE_MISMATCH';
   bool get isNotRegistered => code.toUpperCase() == 'NOT_REGISTERED';
   bool get isUserPersistFailed => code.toUpperCase() == 'USER_PERSIST_FAILED';
+  bool get isUnauthorized {
+    final c = code.toUpperCase();
+    return c == 'AUTH_REQUIRED' ||
+        c == 'INVALID_TOKEN' ||
+        c == 'UNAUTHORIZED' ||
+        c.contains('401');
+  }
+
+  bool get isForbidden {
+    final c = code.toUpperCase();
+    return c == 'FORBIDDEN' ||
+        c == 'ENTITLEMENT_CONTACT_MISMATCH' ||
+        c == 'TENANT_MISMATCH' ||
+        c.contains('403') ||
+        c.endsWith('_WORKSPACE_REQUIRED');
+  }
+
   bool get isApiUnavailable =>
       code.toUpperCase().startsWith('HTTP_') &&
       (code.contains('502') ||
@@ -89,10 +106,10 @@ class AuthMeResult {
   final String identityVersion;
 }
 
+/// Authenticated lookup card. Entitlement id and ticketCode are never parsed —
+/// those credentials are omitted from `POST /public/ticket-invitations/lookup`.
 class TicketInvitationSummary {
   const TicketInvitationSummary({
-    required this.id,
-    required this.ticketCode,
     required this.tierName,
     required this.eventId,
     required this.eventTitle,
@@ -102,8 +119,6 @@ class TicketInvitationSummary {
     required this.status,
   });
 
-  final String id;
-  final String ticketCode;
   final String tierName;
   final String eventId;
   final String eventTitle;
@@ -114,8 +129,6 @@ class TicketInvitationSummary {
 
   factory TicketInvitationSummary.fromJson(Map<String, dynamic> json) {
     return TicketInvitationSummary(
-      id: json['id'] as String,
-      ticketCode: json['ticketCode'] as String,
       tierName: json['tierName'] as String? ?? 'Ticket',
       eventId: json['eventId'] as String,
       eventTitle: json['eventTitle'] as String,
@@ -124,6 +137,26 @@ class TicketInvitationSummary {
       startsAt: DateTime.parse(json['startsAt'] as String),
       status: json['status'] as String? ?? 'issued',
     );
+  }
+}
+
+/// Client view of post-commit `metadataSync.status`. Absent/unknown never fail the primary op.
+enum MetadataSyncClientStatus { synced, deferred, skipped, absent, unrecognized }
+
+MetadataSyncClientStatus inspectMetadataSync(Object? body) {
+  if (body is! Map) return MetadataSyncClientStatus.absent;
+  final raw = body['metadataSync'];
+  if (raw == null) return MetadataSyncClientStatus.absent;
+  if (raw is! Map) return MetadataSyncClientStatus.unrecognized;
+  switch (raw['status']?.toString()) {
+    case 'synced':
+      return MetadataSyncClientStatus.synced;
+    case 'deferred':
+      return MetadataSyncClientStatus.deferred;
+    case 'skipped':
+      return MetadataSyncClientStatus.skipped;
+    default:
+      return MetadataSyncClientStatus.unrecognized;
   }
 }
 
@@ -232,10 +265,7 @@ class IdentityApi {
   }) async {
     final res = await _post(
       _u('public/ticket-invitations/lookup'),
-      headers: {
-        ...OwambeApiAuth.publicHeaders(tenantId: _tenantId),
-        'Content-Type': 'application/json',
-      },
+      headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
         if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
@@ -421,7 +451,9 @@ class IdentityApi {
       body: jsonEncode({'portal': portal}),
     );
     if (res.statusCode >= 400) _throw(res);
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    _observeMetadataSync(body, 'completeSignup');
+    return body;
   }
 
   Future<Map<String, dynamic>> validatePortal({required String portal}) async {
@@ -568,7 +600,9 @@ class IdentityApi {
       }),
     );
     if (res.statusCode >= 400) _throw(res);
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    _observeMetadataSync(body, 'activateWorkspace');
+    return body;
   }
 
   Future<WorkspaceState> saveOnboardingDraft({
@@ -581,9 +615,9 @@ class IdentityApi {
       _u('me/roles/$workspace/onboarding'),
       headers: await _authorizedHeaders(tenantId: _tenantId),
       body: jsonEncode({
-        if (draft != null) 'draft': draft,
-        if (step != null) 'step': step,
-        if (completionPct != null) 'completionPct': completionPct,
+        'draft': ?draft,
+        'step': ?step,
+        'completionPct': ?completionPct,
       }),
     );
     if (res.statusCode >= 400) _throw(res);
@@ -614,5 +648,22 @@ class IdentityApi {
       }),
     );
     if (res.statusCode >= 400) _throw(res);
+    _observeMetadataSync(_tryDecodeJsonMap(res.body), 'completeOnboarding');
+  }
+
+  /// Logs recognized `metadataSync.status` only. Never throws; never retries.
+  void _observeMetadataSync(Object? body, String operation) {
+    final status = inspectMetadataSync(body);
+    debugPrint('IdentityApi $operation metadataSync: ${status.name}');
+  }
+
+  Map<String, dynamic>? _tryDecodeJsonMap(String raw) {
+    if (raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
   }
 }
