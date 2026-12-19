@@ -1,0 +1,10 @@
+# Automatic HTTPS via Caddy/Let's Encrypt. DNS A records for both hosts
+# must point at this VPS before first boot, or use IP mode (see runbook):
+#   APP_DOMAIN=:80  API_DOMAIN=:80/api/*  (not both on :80 — use subdomains)
+{$APP_DOMAIN:app.staging.owanbe.com} {
+	reverse_proxy web:80
+}
+
+{$API_DOMAIN:api.staging.owanbe.com} {
+	reverse_proxy api:8080
+}

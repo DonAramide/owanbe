@@ -1,0 +1,17 @@
+ M mobile/assets/env/owanbe_config.staging.example
+ M mobile/lib/auth/app_entrypoint.dart
+ M mobile/lib/features/public/widgets/public_shell_mixin.dart
+ M mobile/lib/router/app_router.dart
+ M mobile/lib/router/experience_routes.dart
+ M mobile/lib/router/portal_routes.dart
+ M mobile/windows/flutter/generated_plugin_registrant.cc
+ M mobile/windows/flutter/generated_plugin_registrant.h
+ M mobile/windows/flutter/generated_plugins.cmake
+?? docs/architecture/
+?? mobile/lib/features/public/public_website_flags.dart
+?? mobile/lib/features/public/screens/public_content_screens.dart
+?? mobile/lib/features/public/screens/public_home_screen.dart
+?? mobile/lib/features/public/widgets/public_site_shell.dart
+?? mobile/test/features/public/
+?? services/api/test/oefa-g1r1-commerce-auth-matrix.spec.ts
+?? services/api/test/oefa-g1r1-event-visibility-matrix.spec.ts

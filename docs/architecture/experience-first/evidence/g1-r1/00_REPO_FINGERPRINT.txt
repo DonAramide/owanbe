@@ -1,0 +1,18 @@
+﻿G1-R1 PRE-EXECUTION FINGERPRINT
+Captured: 2026-12-17T00:47:46+01:00
+OEFA worktree: C:\dev\owanbe-oefa-phase1
+Branch: feature/oefa-phase1
+HEAD: 36a2dcddea44254933f181ebb4ebd9221be488f2
+Expected baseline: 36a2dcddea44254933f181ebb4ebd9221be488f2
+HEAD_MATCHES_BASELINE: True
+Commits ahead of remote (OEFA): N/A (local worktree, uncommitted Phase 1)
+Unauthorized commits since G1: NONE (working tree dirty, no new commits)
+
+ORIGINAL REPO: C:\dev\owanbe
+Branch: feature/owanbe-event-v2
+HEAD: 36a2dcddea44254933f181ebb4ebd9221be488f2
+Remote tracking: feature/owanbe-event-v2 ahead 3 (preserved)
+OEFA_PHASE1_FILES_IN_ORIGINAL: ABSENT_OK
+
+Frozen engine spot-check (OEFA vs baseline for commerce):
+

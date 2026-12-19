@@ -77,7 +77,8 @@ abstract final class PortalRoutes {
     if (location.startsWith('/vendor')) return UserRole.vendor;
     if (location.startsWith('/admin')) return UserRole.admin;
     if (location.startsWith('/super-admin')) return UserRole.superAdmin;
-    if (location == '/home' || EventRouteRegistry.isShellPath(location)) {
+    // Legacy organizer shell path is EventRouteRegistry — not OEFA `/home` public homepage.
+    if (EventRouteRegistry.isShellPath(location)) {
       return UserRole.organizer;
     }
     if (EventRouteRegistry.isEventModulePath(location)) return UserRole.organizer;
@@ -101,6 +102,23 @@ abstract final class PortalRoutes {
         location == gate ||
         location == '/walkthrough' ||
         location == '/diagnostics/supabase' ||
+        // Organizer Event OS home remains `/home` (authenticated). Public marketing
+        // homepage is `/welcome` — do not treat `/home` as anonymous-public.
+        location == '/welcome' ||
+        location == '/marketplace' ||
+        location == '/plan' ||
+        location == '/experiences/attendee' ||
+        location == '/experiences/organizer' ||
+        location == '/experiences/vendor' ||
+        location == '/for-organizers' ||
+        location == '/for-vendors' ||
+        location == '/how-it-works' ||
+        location == '/about' ||
+        location == '/help' ||
+        location == '/contact' ||
+        location == '/pricing' ||
+        location == '/privacy' ||
+        location == '/terms' ||
         location == '/events' ||
         location == '/checkout' ||
         location == '/payment/success') {

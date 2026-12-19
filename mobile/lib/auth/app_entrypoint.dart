@@ -1,3 +1,4 @@
+import '../features/public/public_website_flags.dart';
 import '../identity/user_identity.dart';
 import '../identity/workspace_lifecycle.dart';
 import '../platform/bootstrap/bootstrap.dart';
@@ -50,19 +51,27 @@ abstract final class AppEntrypoint {
       'This account is not authorized for the Administration Portal.';
 
   /// Post-splash / signed-out destination for this binary.
+  ///
+  /// Customer **web** with [PublicWebsiteFlags.usePublicWebEntry]: public homepage.
+  /// Mobile / flag-off: preserved walkthrough-then-auth behavior.
   static String signedOutDestination({required bool showWalkthrough}) {
     if (isAdminApp) return ExperienceRoutes.adminAuth;
+    if (PublicWebsiteFlags.usePublicWebEntry) {
+      return ExperienceRoutes.publicHome;
+    }
     if (showWalkthrough) return '/walkthrough';
     return ExperienceRoutes.auth;
   }
 
   /// Post-splash / signed-in destination for this binary.
   ///
-  /// Delegates to [WorkspaceLifecycle.postLoginDestination] so cold start, sign-in and router
-  /// redirects share ONE decision. Cold start usually has no identity yet (null → Hub); the router
-  /// re-evaluates as soon as identity loads and sends first-time accounts to the universal profile.
+  /// Customer **web** public entry: public homepage (Continue to Workspace in chrome).
+  /// Mobile / flag-off: [WorkspaceLifecycle.postLoginDestination] (Hub / onboarding).
   static String signedInDestination({OwanbeUserIdentity? identity}) {
     if (isAdminApp) return ExperienceRoutes.adminHome;
+    if (PublicWebsiteFlags.usePublicWebEntry) {
+      return ExperienceRoutes.publicHome;
+    }
     return WorkspaceLifecycle.postLoginDestination(identity);
   }
 }

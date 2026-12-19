@@ -4,10 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../auth/auth_notifier.dart';
 import '../../../auth/user_role.dart';
-import '../../../eos/eos.dart';
 import '../../../identity/experience_navigation.dart';
 import '../../../identity/workspace_models.dart';
-import '../providers/public_providers.dart';
+import 'public_site_shell.dart';
 
 /// Shared navigation helpers for the public marketplace shell.
 mixin PublicShellActions {
@@ -34,24 +33,11 @@ Widget buildPublicShell({
   bool compact = false,
   bool? showSignIn,
 }) {
-  final cart = ref.watch(cartProvider);
-  final count = cart.fold(0, (s, l) => s + l.quantity);
-  final session = ref.watch(authSessionProvider);
-  final showAuthCta = showSignIn ?? session == null;
-  return EosPublicShell(
-    activeNav: activeNav,
-    cartCount: count,
-    compact: compact,
-    onDiscover: () => context.go('/events'),
-    onMyTickets: () {
-      if (session == null) {
-        context.push(ExperienceNavigation.signInForRole(UserRole.client));
-      } else {
-        context.go(ExperienceNavigation.workspaceHome(ExperienceWorkspace.attendee));
-      }
-    },
-    onSignIn: showAuthCta ? () => context.push(ExperienceNavigation.universalAuth()) : null,
-    onCart: count > 0 ? () => context.push('/checkout') : null,
-    body: child,
-  );
+  // OEFA Phase 1: full public site chrome for discover / landing surfaces.
+  final nav = switch (activeNav) {
+    'discover' || 'events' => 'events',
+    'home' => 'home',
+    _ => activeNav,
+  };
+  return PublicSiteShell(activeNav: nav, child: child);
 }

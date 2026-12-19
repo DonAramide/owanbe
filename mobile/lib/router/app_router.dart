@@ -76,6 +76,9 @@ import '../features/auth/screens/universal_auth_screen.dart';
 import '../features/auth/screens/admin_auth_screen.dart';
 import '../features/home/screens/join_owanbe_as_screen.dart';
 import '../features/home/screens/owanbe_home_screen.dart';
+import '../features/public/public_website_flags.dart';
+import '../features/public/screens/public_home_screen.dart';
+import '../features/public/screens/public_content_screens.dart';
 import '../features/onboarding/screens/universal_profile_onboarding_screen.dart';
 import '../features/activation/screens/workspace_activation_screen.dart';
 import '../identity/identity_provider.dart';
@@ -185,12 +188,20 @@ String? _unifiedIdentityRedirect({
   }
 
   if (session == null) {
+    // Allow customer auth flows (login, recovery, verification) without bounce loops.
+    if (ExperienceRoutes.isCustomerAuthPath(loc) ||
+        loc.startsWith('/auth/')) {
+      return null;
+    }
     return ExperienceRoutes.auth;
   }
 
   if (loc == ExperienceRoutes.auth ||
       loc == PortalRoutes.gate ||
       loc == '/walkthrough') {
+    if (PublicWebsiteFlags.usePublicWebEntry) {
+      return ExperienceRoutes.publicHome;
+    }
     return WorkspaceLifecycle.postLoginDestination(identity);
   }
 
@@ -300,6 +311,96 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: PortalRoutes.gate, redirect: (context, state) => ExperienceRoutes.hub),
       GoRoute(path: '/walkthrough', builder: (context, state) => const WalkthroughScreen()),
+      GoRoute(
+        path: ExperienceRoutes.publicHome,
+        builder: (context, state) => const PublicHomeScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.marketplace,
+        builder: (context, state) => const PublicMarketplaceIntroScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.planEvent,
+        builder: (context, state) => const PublicPlanEventScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.experienceAttendee,
+        builder: (context, state) => const PublicAttendeeExperienceScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.experienceOrganizer,
+        builder: (context, state) => const PublicOrganizerExperienceScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.experienceVendor,
+        builder: (context, state) => const PublicVendorExperienceScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.forOrganizers,
+        builder: (context, state) => const PublicOrganizerExperienceScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.forVendors,
+        builder: (context, state) => const PublicVendorExperienceScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.howItWorks,
+        builder: (context, state) => const PublicHowItWorksScreen(),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.about,
+        builder: (context, state) => const PublicStaticInfoScreen(
+          title: 'About Owanbe',
+          body:
+              'Owanbe is an experience-first event platform for discovery, planning, '
+              'marketplace, and operations across attendees, organizers, and vendors.',
+        ),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.help,
+        builder: (context, state) => const PublicStaticInfoScreen(
+          title: 'Help Centre',
+          body:
+              'For product navigation, use Explore Events, Marketplace, and the experience '
+              'introductions. Account support flows remain under Sign In. A full help knowledge '
+              'base is a content dependency and is not invented here.',
+          contentDependency: 'Approved help articles not yet published',
+        ),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.contact,
+        builder: (context, state) => const PublicStaticInfoScreen(
+          title: 'Contact',
+          body: 'Contact channels for public support will be published when approved by operations.',
+          contentDependency: 'Approved public contact channel required',
+        ),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.pricing,
+        builder: (context, state) => const PublicStaticInfoScreen(
+          title: 'Pricing',
+          body:
+              'Commercial pricing is not invented on this page. Published plans will appear '
+              'here after business approval.',
+          contentDependency: 'Approved pricing schedule required',
+        ),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.privacy,
+        builder: (context, state) => const PublicStaticInfoScreen(
+          title: 'Privacy Policy',
+          body: 'The binding privacy policy will be linked here once legal review publishes it.',
+          contentDependency: 'Approved privacy policy document required',
+        ),
+      ),
+      GoRoute(
+        path: ExperienceRoutes.terms,
+        builder: (context, state) => const PublicStaticInfoScreen(
+          title: 'Terms and Conditions',
+          body: 'Binding terms will be linked here once legal review publishes them.',
+          contentDependency: 'Approved terms document required',
+        ),
+      ),
       GoRoute(
         path: '/events',
         builder: (context, state) => const DiscoverScreen(),

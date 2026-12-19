@@ -1,25 +1,29 @@
-# Stage 1: Build Flutter Web app
+# syntax=docker/dockerfile:1
+# Stage 1: Build Flutter Web app.
+# Runtime config is baked in from build args (assets/env/owanbe_config is the
+# source of truth — see lib/core/config/supabase_config.dart).
 FROM debian:latest AS build-env
 
-# Install dependencies
+ARG SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+ARG SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
+ARG OWANBE_API_BASE=https://api.owanbe.dev/v1
+ARG PUBLIC_WEBSITE_ENABLED=true
+
 RUN apt-get update && apt-get install -y curl git unzip xz-utils zip libglu1-mesa
-
-# Download Flutter SDK
-RUN git clone https://github.com/flutter/flutter.git /usr/local/flutter
+RUN git clone --depth 1 -b stable https://github.com/flutter/flutter.git /usr/local/flutter
 ENV PATH="/usr/local/flutter/bin:/usr/local/flutter/bin/cache/dart-sdk/bin:${PATH}"
-
-# Run doctor and enable web
-RUN flutter doctor
 RUN flutter config --enable-web
 
-# Copy files and build
 WORKDIR /app
 COPY . .
-RUN flutter pub get
-RUN flutter build web --release --dart-define=OWANBE_API_BASE=https://api.owanbe.dev
+# Overwrite any local config with the build-arg wiring for this environment.
+RUN printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nOWANBE_API_BASE=%s\nPUBLIC_WEBSITE_ENABLED=%s\nALLOW_MOCK_PERSISTENCE_FALLBACK=false\n' \
+      "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$OWANBE_API_BASE" "$PUBLIC_WEBSITE_ENABLED" \
+      > assets/env/owanbe_config
+RUN flutter pub get && flutter build web --release
 
-# Stage 2: Serve using Nginx
+# Stage 2: Serve using Nginx (SPA fallback + /healthz).
 FROM nginx:alpine
 COPY --from=build-env /app/build/web /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/nginx.conf
-EXPOSE 80 443
+EXPOSE 80

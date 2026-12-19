@@ -8,6 +8,25 @@ abstract final class ExperienceRoutes {
   static const hub = '/hub';
   /// Workspace selection ("Join Owanbe As") — child route of [hub] so back returns to the Hub.
   static const joinWorkspace = '/hub/join';
+  /// Public marketing / discovery homepage (OEFA Phase 1).
+  ///
+  /// Must NOT be `/home` — that path is reserved by [EventRouteRegistry.home]
+  /// for the authenticated Organizer Event OS shell.
+  static const publicHome = '/welcome';
+  static const marketplace = '/marketplace';
+  static const planEvent = '/plan';
+  static const experienceAttendee = '/experiences/attendee';
+  static const experienceOrganizer = '/experiences/organizer';
+  static const experienceVendor = '/experiences/vendor';
+  static const forOrganizers = '/for-organizers';
+  static const forVendors = '/for-vendors';
+  static const howItWorks = '/how-it-works';
+  static const about = '/about';
+  static const help = '/help';
+  static const contact = '/contact';
+  static const pricing = '/pricing';
+  static const privacy = '/privacy';
+  static const terms = '/terms';
   /// First-time Universal Owanbe Profile (shared personal identity, once per account).
   static const universalProfileOnboarding = '/onboarding/profile';
   /// Customer Flutter login (Unified Identity customer entry).
@@ -76,6 +95,23 @@ abstract final class ExperienceRoutes {
     if (PortalRoutes.isPublicPath(location)) return true;
     if (location == '/walkthrough') return true;
     if (location == supabaseDiagnostics) return true;
+    if (location == publicHome ||
+        location == marketplace ||
+        location == planEvent ||
+        location == experienceAttendee ||
+        location == experienceOrganizer ||
+        location == experienceVendor ||
+        location == forOrganizers ||
+        location == forVendors ||
+        location == howItWorks ||
+        location == about ||
+        location == help ||
+        location == contact ||
+        location == pricing ||
+        location == privacy ||
+        location == terms) {
+      return true;
+    }
     return false;
   }
 

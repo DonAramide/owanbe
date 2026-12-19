@@ -1,0 +1,88 @@
+# VPS staging stack: Postgres + Nest API + Flutter web + Caddy (auto-TLS).
+# Usage (on the VPS, after cp .env.staging.example .env.staging && fill secrets):
+#   docker compose --env-file infra/staging/.env.staging -f infra/staging/docker-compose.staging.yml --profile migrate run --rm migrate
+#   docker compose --env-file infra/staging/.env.staging -f infra/staging/docker-compose.staging.yml up -d --build
+name: owanbe-staging
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    image: postgres:16-alpine
+    profiles: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    volumes:
+      - ../../infra/db:/migrations:ro
+      - ./apply-migrations.sh:/apply.sh:ro
+    entrypoint: ["sh", "/apply.sh"]
+
+  api:
+    build:
+      context: ../../services/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env.staging
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+    expose:
+      - "8080"
+
+  web:
+    build:
+      context: ../../mobile
+      dockerfile: Dockerfile.prod
+      args:
+        SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL is required}
+        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY is required}
+        OWANBE_API_BASE: ${OWANBE_API_BASE:?OWANBE_API_BASE is required}
+        PUBLIC_WEBSITE_ENABLED: ${PUBLIC_WEBSITE_ENABLED:-true}
+    restart: unless-stopped
+    expose:
+      - "80"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api, web]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-app.staging.owanbe.com}
+      API_DOMAIN: ${API_DOMAIN:-api.staging.owanbe.com}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+

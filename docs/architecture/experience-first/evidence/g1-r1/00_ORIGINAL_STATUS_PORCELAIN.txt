@@ -1,0 +1,248 @@
+ M infra/staging/.env.staging.example
+ M mobile/assets/env/owanbe_config.staging.example
+ M mobile/lib/auth/auth_notifier.dart
+ M mobile/lib/auth/password_recovery.dart
+ M mobile/lib/core/api/event_config_api.dart
+ M mobile/lib/core/api/integrations_api.dart
+ M mobile/lib/core/api/super_admin_api.dart
+ M mobile/lib/eos/layout/admin/admin_framework.dart
+ M mobile/lib/eos/layout/eos_adaptive.dart
+ M mobile/lib/eos/layout/workspace/entity_engine.dart
+ M mobile/lib/eos/navigation/eos_app_shell.dart
+ M mobile/lib/eos/services/platform_admin_services.dart
+ M mobile/lib/eos/widgets/tables/eos_data_table.dart
+ M mobile/lib/features/auth/auth_error_messages.dart
+ M mobile/lib/features/auth/screens/universal_auth_screen.dart
+ M mobile/lib/features/home/widgets/home_activity_tab.dart
+ M mobile/lib/features/home/widgets/home_profile_tab.dart
+ M mobile/lib/features/organizer/screens/organizer_dashboard_screen.dart
+ M mobile/lib/features/organizer/screens/organizer_home_screen.dart
+ M mobile/lib/features/super_admin/commerce_360/commerce_360_workspace_screen.dart
+ M mobile/lib/features/super_admin/executive/executive_dashboard_provider.dart
+ M mobile/lib/features/super_admin/executive/executive_overview_screen.dart
+ M mobile/lib/features/super_admin/executive/models/executive_dashboard_models.dart
+ M mobile/lib/features/super_admin/organizer_360/organizer_360_workspace_screen.dart
+ M mobile/lib/features/super_admin/platform_admin/communication_center_screen.dart
+ M mobile/lib/features/super_admin/platform_admin/mdm_workspace_screen.dart
+ M mobile/lib/features/super_admin/platform_config_providers.dart
+ M mobile/lib/features/super_admin/screens/commerce_configuration_screen.dart
+ M mobile/lib/features/super_admin/screens/platform_configuration_screen.dart
+ M mobile/lib/features/super_admin/screens/platform_finance_screen.dart
+ M mobile/lib/features/super_admin/screens/security_center_screen.dart
+ M mobile/lib/features/super_admin/screens/tenant_management_screen.dart
+ M mobile/lib/features/super_admin/super_admin_home_screen.dart
+ M mobile/lib/features/super_admin/super_admin_providers.dart
+ M mobile/lib/features/super_admin/tenant_360/tenant_360_workspace_screen.dart
+ M mobile/lib/features/super_admin/vendor_360/vendor_360_workspace_screen.dart
+ M mobile/lib/portals/attendee/screens/attendee_event_entry_screen.dart
+ M mobile/lib/portals/attendee/screens/attendee_live_event_hub_screen.dart
+ M mobile/lib/portals/attendee/screens/attendee_my_passes_screen.dart
+ M mobile/lib/portals/customer/widgets/section_header.dart
+ M mobile/lib/router/app_router.dart
+ M mobile/lib/router/experience_routes.dart
+ M mobile/lib/theme/theme_mode_provider.dart
+ M mobile/test/auth/password_recovery_test.dart
+ M scripts/apply-all-migrations.js
+ M scripts/verify-phase7-super-admin.js
+ M services/api/.env.example
+ M services/api/src/app.module.ts
+ M services/api/src/auth/supabase-jwt.strategy.ts
+ M services/api/src/common/guards/owanbe-throttler.guard.ts
+ M services/api/src/common/permission-matrix.ts
+ M services/api/src/config/configuration.ts
+ M services/api/src/config/env.schema.ts
+ M services/api/src/database/database.module.ts
+ M services/api/src/integrations/hub/integration-registry.service.ts
+ M services/api/src/integrations/notifications/notification.service.ts
+ M services/api/src/integrations/observability/health-detail.service.ts
+ M services/api/src/integrations/supabase/supabase-admin.service.ts
+ M services/api/src/modules/commerce/organizer-finance.controller.ts
+ M services/api/src/modules/commerce/organizer-finance.service.ts
+ M services/api/src/modules/commerce/organizer-payout.service.ts
+ M services/api/src/modules/commerce/ticket-capture.service.ts
+ M services/api/src/modules/commerce/ticket-payments.service.ts
+ M services/api/src/modules/control-plane/control-plane.controller.ts
+ M services/api/src/modules/control-plane/control-plane.module.ts
+ M services/api/src/modules/control-plane/control-plane.service.ts
+ M services/api/src/modules/event-config/event-config.controller.ts
+ M services/api/src/modules/event-config/event-config.service.ts
+ M services/api/src/modules/identity-security/identity-security.controller.ts
+ M services/api/src/modules/identity-security/identity-security.service.ts
+ M services/api/src/modules/payments/finance-timeout.service.ts
+ M services/api/src/modules/payments/payments.module.ts
+ M services/api/src/modules/payments/reconciliation.service.ts
+ M services/api/src/modules/quasar/quasar-client.service.ts
+ M services/api/src/modules/quasar/quasar-mode.service.ts
+ M services/api/src/modules/quasar/quasar-onboarding.service.ts
+ M services/api/src/modules/quasar/quasar-reconciliation.service.ts
+ M services/api/src/modules/quasar/quasar-state.ts
+ M services/api/src/modules/quasar/quasar-transfer.service.ts
+ M services/api/src/modules/quasar/quasar-virtual-account.service.ts
+ M services/api/src/modules/quasar/quasar-webhook.controller.ts
+ M services/api/src/modules/quasar/quasar-webhook.service.ts
+ M services/api/src/modules/quasar/quasar.module.ts
+ M services/api/src/modules/quasar/quasar.policy.ts
+ M services/api/src/modules/super-admin/super-admin-tenants.service.ts
+ M services/api/src/modules/super-admin/super-admin.controller.ts
+ M services/api/src/modules/super-admin/super-admin.module.ts
+ M services/api/test/owanbe-throttler.guard.spec.ts
+ M services/api/test/quasar-sandbox-e2e.spec.ts
+?? _rc_08d/
+?? _rc_08f/
+?? _xfer_09a/
+?? docs/CUSTOMER_UX_STAGING_DEPLOYMENT_REPORT.md
+?? docs/MIGRATION_078_COMPATIBILITY_REVIEW.md
+?? docs/MIGRATION_078_EXECUTION_AND_ROLLBACK_REPORT.md
+?? docs/MIGRATION_078_REVIEW.md
+?? docs/OWANBE_CONTABO_INFRASTRUCTURE_AUDIT.md
+?? docs/OWANBE_CONTROL_TOWER_DATA_SOURCE_MAP.md
+?? docs/OWANBE_CONTROL_TOWER_HARDCODED_DATA_AUDIT.md
+?? docs/OWANBE_CONTROL_TOWER_IMPLEMENTATION_STATUS.md
+?? docs/OWANBE_CONTROL_TOWER_PHASE_1_1_IMPLEMENTATION_PLAN.md
+?? docs/OWANBE_CONTROL_TOWER_WIDGET_INVENTORY.md
+?? docs/OWANBE_MIGRATION_079_DESIGN_REVIEW.md
+?? docs/OWANBE_P0_PHASE_BC_INDEPENDENT_VERIFICATION.md
+?? docs/OWANBE_P0_REMEDIATION_IMPLEMENTATION_REPORT.md
+?? docs/OWANBE_STAFF_ACCOUNT_MANAGEMENT_IMPLEMENTATION.md
+?? docs/OWANBE_STAFF_ACCOUNT_MANAGEMENT_READINESS_REVIEW.md
+?? docs/OWANBE_STAFF_ACCOUNT_MANAGEMENT_README.md
+?? docs/OWANBE_STAFF_ACCOUNT_MANAGEMENT_REMEDIATION.md
+?? docs/OWANBE_STAFF_ACCOUNT_MANAGEMENT_STAGING_ALIGNMENT.md
+?? docs/OWANBE_STAFF_ACCOUNT_MANAGEMENT_TODO.md
+?? docs/OWANBE_STAGING_DEPLOYMENT_READINESS.md
+?? docs/OWANBE_STAGING_ENVIRONMENT_ARCHITECTURE.md
+?? docs/OWANBE_SUPER_ADMIN_CAPABILITY_AUDIT.md
+?? docs/OWANBE_SUPER_ADMIN_IMPLEMENTATION_GAP_ANALYSIS.md
+?? docs/PHASE_2_INDEPENDENT_VERIFICATION_REPORT.md
+?? docs/QUASAR-OWANBE-STAGING-REMED-004.md
+?? docs/QUASAR-OWANBE-STAGING-REMED-005.md
+?? docs/QUASAR_API_COMPATIBILITY_REPORT.md
+?? docs/QUASAR_API_CONTRACT_VALIDATION.md
+?? docs/QUASAR_BLOCKERS_AND_DEPENDENCIES.md
+?? docs/QUASAR_DEPLOYMENT_READINESS.md
+?? docs/QUASAR_ENGINEERING_CONFIRMATION_REQUEST.md
+?? docs/QUASAR_INTEGRATION_AUDIT.md
+?? docs/QUASAR_REMEDIATION_004_COMPATIBILITY_ASSESSMENT.md
+?? docs/QUASAR_REMEDIATION_005_COMPATIBILITY_ASSESSMENT.md
+?? docs/QUASAR_REMEDIATION_COMPLETION_REPORT.md
+?? docs/QUASAR_REMEDIATION_FOLLOWUP_TECHNICAL_REVIEW.md
+?? docs/QUASAR_REMEDIATION_TEST_REPORT.md
+?? docs/QUASAR_STAGING_DEPLOYMENT_CHECKLIST.md
+?? docs/QUASAR_STAGING_TEST_PLAN.md
+?? docs/SECURITY_OPERATIONS_CENTER_IMPLEMENTATION_REPORT.md
+?? docs/SECURITY_OPERATIONS_CENTER_PREDEPLOYMENT_VERIFICATION.md
+?? docs/STAFF_REGISTRATION_AND_ONBOARDING_IMPLEMENTATION_REPORT.md
+?? docs/STAFF_REGISTRATION_STAGING_DEPLOYMENT_REPORT.md
+?? docs/STAGING_DEPLOY_COMMANDS.md
+?? docs/SUPER_ADMIN_CONTROL_TOWER_CAPABILITY_AUDIT.md
+?? docs/SUPER_ADMIN_CONTROL_TOWER_FEATURE_INVENTORY.md
+?? docs/SUPER_ADMIN_CONTROL_TOWER_IMPLEMENTATION_ROADMAP.md
+?? docs/SUPER_ADMIN_QA_TESTING_GUIDE.md
+?? docs/SUPER_ADMIN_QA_TEST_PACK.md
+?? docs/WP_SA_01_TENANT_MANAGEMENT_IMPLEMENTATION.md
+?? docs/WP_SA_01_TENANT_SUSPENSION_POLICY.md
+?? docs/WP_SA_02_ESCROW_UI_IMPLEMENTATION.md
+?? docs/WP_SA_03_FUNCTIONAL_TEST_EXECUTION_REPORT.md
+?? docs/WP_SA_03_IMPLEMENTATION_STATUS.md
+?? docs/WP_SA_03_LOOKUP_OWNERSHIP_INVENTORY.md
+?? docs/WP_SA_04_BROADCAST_COMMUNICATION_IMPLEMENTATION.md
+?? docs/WP_SA_04_COMMUNICATION_SOURCE_MAP.md
+?? docs/WP_SA_05_ACCEPTANCE_EXCEPTIONS.md
+?? docs/WP_SA_05_CROSS_TOWER_ACCEPTANCE_REPORT.md
+?? docs/WP_SA_05_DEFECT_REGISTER.md
+?? docs/WP_SA_06_ACCEPTANCE_EXCEPTION_REGISTER.md
+?? docs/WP_SA_06_STAGING_ACCEPTANCE_TEST_PLAN.md
+?? docs/WP_SA_06_STAGING_PREREQUISITES.md
+?? docs/WP_SA_06_STAGING_READINESS_REPORT.md
+?? docs/WP_SA_07A_PROVISIONING_REPORT.md
+?? docs/WP_SA_07B_DOMAIN_TLS_REPORT.md
+?? docs/WP_SA_07B_NGINX_CONFIGURATION.md
+?? docs/WP_SA_07C_5_ACL_DISCREPANCY_INVESTIGATION.md
+?? docs/WP_SA_07C_7_BACKUP_RESTORE_VALIDATION_PLAN.md
+?? docs/WP_SA_07C_7_FINAL_READINESS_REVIEW.md
+?? docs/WP_SA_07C_7_PRIVILEGE_REMEDIATION_ASSESSMENT.md
+?? docs/WP_SA_07C_DATA_API_LOCKDOWN_PLAN.md
+?? docs/WP_SA_07C_DEPLOYMENT_READINESS_REPORT.md
+?? docs/WP_SA_07C_DEPLOYMENT_REPORT.md
+?? docs/WP_SA_07C_MIGRATION_BLOCKERS.md
+?? docs/WP_SA_07C_MIGRATION_EXECUTION_PLAN.md
+?? docs/WP_SA_07C_MIGRATION_EXECUTION_REPORT.md
+?? docs/WP_SA_07C_MIGRATION_FAILURE_RECOVERY.md
+?? docs/WP_SA_07C_MIGRATION_INVENTORY.md
+?? docs/WP_SA_07C_MIGRATION_PREFLIGHT_REPORT.md
+?? docs/WP_SA_07C_MIGRATION_SAFETY_REVIEW.md
+?? docs/WP_SA_07C_ROLLBACK_REPORT.md
+?? docs/WP_SA_07C_SEED_REVIEW_021_023_029.md
+?? docs/WP_SA_07C_STAGING_ISOLATION_REPORT.md
+?? docs/WP_SA_07C_STAGING_SECRETS_CHECKLIST.md
+?? docs/WP_SA_07C_STAGING_SUPABASE_CONFIG.md
+?? docs/WP_SA_07_DEPLOYMENT_REPORT.md
+?? docs/WP_SA_07_ROLLBACK_RUNBOOK.md
+?? docs/WP_SA_07_SERVER_PROVISIONING_REPORT.md
+?? docs/WP_SA_07_STAGING_ACCEPTANCE_RESULTS.md
+?? docs/WP_SA_07_STAGING_SECURITY_CHECKLIST.md
+?? docs/WP_SA_08A_STAGING_DEPLOYMENT_PREPARATION_REPORT.md
+?? docs/WP_SA_08B_1_JWT_JWKS_READINESS_REPORT.md
+?? docs/WP_SA_08B_STAGING_CONFIGURATION_REPORT.md
+?? docs/WP_SA_08C_1_SUPABASE_INTEGRATION_READINESS_REPORT.md
+?? docs/WP_SA_08C_2_AUTHENTICATED_INTEGRATION_REPORT.md
+?? docs/WP_SA_08C_3A_TENANT_PROVISIONING_READINESS_REPORT.md
+?? docs/WP_SA_08C_3B_AUTH_BOOTSTRAP_EXECUTION_REPORT.md
+?? docs/WP_SA_08C_3B_PRE_BOOTSTRAP_INVESTIGATION_REPORT.md
+?? docs/WP_SA_08C_4R_AUTH_HARNESS_REPAIR_REPORT.md
+?? docs/WP_SA_08C_4_SUPER_ADMIN_AUTHENTICATION_READINESS_REPORT.md
+?? docs/WP_SA_08C_5_TENANT_ISOLATION_REPORT.md
+?? docs/WP_SA_08D_FULL_RELEASE_CANDIDATE_REPORT.md
+?? docs/WP_SA_08E_SSH_ACCESS_RESTORATION_REPORT.md
+?? docs/WP_SA_08F_RELEASE_SANITIZATION_REPORT.md
+?? docs/WP_SA_08_STAGING_DEPLOYMENT_REPORT.md
+?? docs/WP_SA_09A_STAGING_TRANSFER_VALIDATION_REPORT.md
+?? docs/WP_SA_09B_STAGING_RUNTIME_AND_NGINX_ACTIVATION_REPORT.md
+?? docs/WP_SA_10A_SOC_STAGING_DEPLOYMENT_REPORT.md
+?? docs/architecture/
+?? infra/db/076_staff_invitations.sql
+?? infra/db/077_staff_invitation_provisioning.sql
+?? infra/db/078_quasar_hardening.sql
+?? infra/staging/.env.owanbe-iips.example
+?? infra/staging/.env.runtime.example
+?? infra/staging/RELEASE_PROCEDURE.md
+?? infra/staging/docker-compose.staging.yml
+?? infra/staging/flutter/
+?? infra/staging/nginx/
+?? infra/staging/scripts/
+?? mobile/lib/core/api/staff_accounts_api.dart
+?? mobile/lib/features/auth/screens/email_check_screen.dart
+?? mobile/lib/features/auth/screens/email_verified_screen.dart
+?? mobile/lib/features/auth/screens/staff_activation_screen.dart
+?? mobile/lib/features/super_admin/executive/executive_dashboard_orchestrator.dart
+?? mobile/lib/features/super_admin/executive/executive_overview_integrity.dart
+?? mobile/lib/features/super_admin/screens/staff_accounts_screen.dart
+?? mobile/lib/features/super_admin/security/
+?? mobile/lib/features/super_admin/staff/
+?? mobile/test/features/super_admin/
+?? release-staging/
+?? scripts/apply-all-migrations.guard.test.js
+?? scripts/control-tower-staging-acceptance.mjs
+?? scripts/diagnostics/
+?? scripts/lib/migration-target-guard.js
+?? scripts/wp-sa-07c-migration-static-check.js
+?? services/api/.dockerignore
+?? services/api/.env.staging.staff.example
+?? services/api/Dockerfile
+?? services/api/src/auth/supabase-jwt-key-resolver.ts
+?? services/api/src/common/tenant-standing/
+?? services/api/src/common/utils/
+?? services/api/src/modules/staff-accounts/
+?? services/api/test/event-config-admin-upsert.spec.ts
+?? services/api/test/identity-security.service.spec.ts
+?? services/api/test/mask-recipient.spec.ts
+?? services/api/test/platform-tenant.service.spec.ts
+?? services/api/test/quasar-p0-pg17-verification.spec.ts
+?? services/api/test/quasar-p0-workstream-a.spec.ts
+?? services/api/test/quasar-p0-workstream-c.spec.ts
+?? services/api/test/quasar-remediation.spec.ts
+?? services/api/test/staff-accounts.service.spec.ts
+?? services/api/test/staff-registration.util.spec.ts
+?? services/api/test/supabase-jwt-key-resolver.spec.ts
+?? services/api/test/super-admin-tenants.service.spec.ts
+?? services/api/test/tenant-standing.guard.spec.ts

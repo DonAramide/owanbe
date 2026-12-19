@@ -1,0 +1,8 @@
+organizerContactEmail=
+organizerContactPhone=
+budgetMinor=
+organizerId=33333333-3333-4333-8333-333333333333
+externalRef=evt_lagos_owanbe_2026
+title=Lagos Sunset Owanbe
+listingVisibility=invite_only
+list.items=0

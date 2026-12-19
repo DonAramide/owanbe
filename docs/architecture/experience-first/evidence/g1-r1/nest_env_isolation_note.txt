@@ -1,0 +1,1 @@
+Created isolated local .env from example pattern (no production secrets).

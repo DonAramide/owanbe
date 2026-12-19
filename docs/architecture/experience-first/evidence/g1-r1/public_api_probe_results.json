@@ -1,0 +1,86 @@
+﻿[
+    {
+        "name":  "finance.summary.anon",
+        "method":  "GET",
+        "path":  "/events/33333333-3333-4333-8333-333333333333/finance/summary",
+        "status":  401,
+        "body":  ""
+    },
+    {
+        "name":  "finance.hub.anon",
+        "method":  "GET",
+        "path":  "/organizers/me/finance/hub",
+        "status":  401,
+        "body":  ""
+    },
+    {
+        "name":  "finance.payout.anon",
+        "method":  "POST",
+        "path":  "/organizers/44444444-4444-4444-8444-444444444444/payouts?amountMinor=100",
+        "status":  401,
+        "body":  ""
+    },
+    {
+        "name":  "finance.summary.noTenant",
+        "method":  "GET",
+        "path":  "/events/33333333-3333-4333-8333-333333333333/finance/summary",
+        "status":  400,
+        "body":  ""
+    },
+    {
+        "name":  "finance.summary.badJwt",
+        "method":  "GET",
+        "path":  "/events/33333333-3333-4333-8333-333333333333/finance/summary",
+        "status":  401,
+        "body":  ""
+    },
+    {
+        "name":  "events.list.public",
+        "method":  "GET",
+        "path":  "/events",
+        "status":  -1,
+        "body":  "Object reference not set to an instance of an object."
+    },
+    {
+        "name":  "events.get.unknown",
+        "method":  "GET",
+        "path":  "/events/33333333-3333-4333-8333-333333333333",
+        "status":  404,
+        "body":  ""
+    },
+    {
+        "name":  "vendors.list.public",
+        "method":  "GET",
+        "path":  "/vendors",
+        "status":  500,
+        "body":  ""
+    },
+    {
+        "name":  "vendors.services.unknown",
+        "method":  "GET",
+        "path":  "/vendors/44444444-4444-4444-8444-444444444444/services",
+        "status":  404,
+        "body":  ""
+    },
+    {
+        "name":  "rentals.catalog",
+        "method":  "GET",
+        "path":  "/rentals/catalog",
+        "status":  500,
+        "body":  ""
+    },
+    {
+        "name":  "rentals.inventory.anon",
+        "method":  "GET",
+        "path":  "/vendors/44444444-4444-4444-8444-444444444444/rentals/inventory",
+        "status":  401,
+        "body":  ""
+    },
+    {
+        "name":  "rentals.booking.approve.anon",
+        "method":  "POST",
+        "path":  "/vendors/44444444-4444-4444-8444-444444444444/rentals/bookings/33333333-3333-4333-8333-333333333333/approve",
+        "status":  401,
+        "body":  ""
+    }
+]
