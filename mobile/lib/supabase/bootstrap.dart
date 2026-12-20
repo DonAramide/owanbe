@@ -15,6 +15,29 @@ class SupabaseBootstrap {
 
   static bool get isInitialized => _initialized;
 
+  /// True when the app booted from a Supabase password-recovery link (URL
+  /// contains `type=recovery` or `/auth/recovery` with a recovery `code`/token)
+  /// or `AuthChangeEvent.passwordRecovery` fired before `AuthNotifier` attached.
+  static bool initialPasswordRecoveryDetected = false;
+
+  static bool _detectRecoveryInUri(Uri uri) {
+    final frag = uri.fragment.toLowerCase();
+    final path = uri.path.toLowerCase();
+    final q = uri.queryParameters;
+    if (frag.contains('type=recovery') || q['type']?.toLowerCase() == 'recovery') {
+      return true;
+    }
+    final isRecoveryRoute =
+        path.endsWith('/auth/recovery') || frag.contains('/auth/recovery');
+    if (isRecoveryRoute &&
+        (q.containsKey('code') ||
+            q.containsKey('token_hash') ||
+            frag.contains('access_token='))) {
+      return true;
+    }
+    return false;
+  }
+
   /// Last config failure before [Supabase.initialize] (if any).
   static SupabaseDiagnostic? lastConfigFailure;
 
@@ -32,6 +55,7 @@ class SupabaseBootstrap {
     try {
       final config = await SupabaseConfig.load();
       if (!_initialized) {
+        final recoveryInBootUri = kIsWeb && _detectRecoveryInUri(Uri.base);
         if (kDebugMode) {
           debugPrint(
             'Supabase bootstrap: url=${config.url} '
@@ -44,6 +68,17 @@ class SupabaseBootstrap {
           anonKey: config.anonKey,
           debug: kDebugMode,
         );
+        if (recoveryInBootUri &&
+            Supabase.instance.client.auth.currentSession != null) {
+          initialPasswordRecoveryDetected = true;
+        }
+        Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+          if (data.event == AuthChangeEvent.passwordRecovery) {
+            initialPasswordRecoveryDetected = true;
+          } else if (data.event == AuthChangeEvent.signedOut) {
+            initialPasswordRecoveryDetected = false;
+          }
+        });
         _initialized = true;
       }
       return config;

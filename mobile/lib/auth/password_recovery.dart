@@ -2,9 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../router/experience_routes.dart';
+import '../supabase/bootstrap.dart';
 
-/// In-memory only. Set exclusively by [AuthChangeEvent.passwordRecovery].
-final passwordRecoveryActiveProvider = StateProvider<bool>((ref) => false);
+/// In-memory only. Set by [AuthChangeEvent.passwordRecovery] or a recovery link
+/// detected during [SupabaseBootstrap.ensureInitialized].
+final passwordRecoveryActiveProvider = StateProvider<bool>(
+  (ref) => SupabaseBootstrap.initialPasswordRecoveryDetected,
+);
 
 /// Password recovery rules. Supabase Auth remains the only credential authority.
 abstract final class PasswordRecovery {
