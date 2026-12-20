@@ -7,6 +7,7 @@ import '../../../eos/eos.dart';
 import '../../../eos/widgets/owambe_logo.dart';
 import '../../../identity/workspace_lifecycle.dart';
 import '../../../router/experience_routes.dart';
+import '../../../theme/theme_mode_provider.dart';
 
 /// OEFA Phase 1 public website chrome — extends EOS marketing shell with full IA.
 class PublicSiteShell extends ConsumerWidget {
@@ -23,12 +24,20 @@ class PublicSiteShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(authSessionProvider);
     final isMobile = EosResponsive.isMobile(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    void onToggleTheme() {
+      ref.read(themeModeProvider.notifier).setMode(
+            isDark ? ThemeMode.light : ThemeMode.dark,
+          );
+    }
 
     return Scaffold(
       drawer: isMobile
           ? _PublicDrawer(
               activeNav: activeNav,
               signedIn: session != null,
+              isDark: isDark,
+              onToggleTheme: onToggleTheme,
               onWorkspace: () => context.go(WorkspaceLifecycle.postLoginDestination(null)),
             )
           : null,
@@ -37,6 +46,8 @@ class PublicSiteShell extends ConsumerWidget {
           _PublicSiteHeader(
             activeNav: activeNav,
             signedIn: session != null,
+            isDark: isDark,
+            onToggleTheme: onToggleTheme,
             onWorkspace: () => context.go(WorkspaceLifecycle.postLoginDestination(null)),
           ),
           Expanded(child: child),
@@ -51,11 +62,15 @@ class _PublicSiteHeader extends StatelessWidget {
   const _PublicSiteHeader({
     required this.activeNav,
     required this.signedIn,
+    required this.isDark,
+    required this.onToggleTheme,
     required this.onWorkspace,
   });
 
   final String? activeNav;
   final bool signedIn;
+  final bool isDark;
+  final VoidCallback onToggleTheme;
   final VoidCallback onWorkspace;
 
   @override
@@ -106,6 +121,11 @@ class _PublicSiteHeader extends StatelessWidget {
                 _link(context, 'How It Works', ExperienceRoutes.howItWorks, activeNav == 'how'),
               ],
               const Spacer(),
+              IconButton(
+                tooltip: isDark ? 'Switch to light mode' : 'Switch to dark mode',
+                onPressed: onToggleTheme,
+                icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+              ),
               if (!isMobile)
                 TextButton(
                   onPressed: () => context.go(ExperienceRoutes.help),
@@ -155,11 +175,15 @@ class _PublicDrawer extends StatelessWidget {
   const _PublicDrawer({
     required this.activeNav,
     required this.signedIn,
+    required this.isDark,
+    required this.onToggleTheme,
     required this.onWorkspace,
   });
 
   final String? activeNav;
   final bool signedIn;
+  final bool isDark;
+  final VoidCallback onToggleTheme;
   final VoidCallback onWorkspace;
 
   @override
@@ -185,6 +209,14 @@ class _PublicDrawer extends StatelessWidget {
           _item(context, 'For Vendors', ExperienceRoutes.forVendors),
           _item(context, 'How It Works', ExperienceRoutes.howItWorks),
           _item(context, 'Help', ExperienceRoutes.help),
+          ListTile(
+            title: Text(isDark ? 'Switch to light mode' : 'Switch to dark mode'),
+            leading: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+            onTap: () {
+              onToggleTheme();
+              Navigator.pop(context);
+            },
+          ),
           const Divider(),
           if (signedIn)
             ListTile(
