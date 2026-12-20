@@ -107,11 +107,10 @@ class PublicOrganizerExperienceScreen extends StatelessWidget {
       activeNav: 'for-organizers',
       child: _Page(
         title: 'Organizer experience',
-        subtitle: 'Customer Organizer Event OS — not Super Admin Organizer360',
+        subtitle: 'Plan events, manage budgets, invitations, vendors, and live operations',
         children: [
           Text(
-            'This page introduces customer-facing organizer capabilities. '
-            'It does not expose Control Tower Organizer360 or privileged admin APIs.',
+            'Everything you need to bring celebrations to life — from early planning and vendor procurement to guest RSVPs, ticketing, and event-day operations.',
             style: context.eosText.bodyMedium,
           ),
           const SizedBox(height: 12),
@@ -120,7 +119,7 @@ class PublicOrganizerExperienceScreen extends StatelessWidget {
           const _Capability('Invitations & RSVP', 'Requires an account to send', null),
           const _Capability('Vendor management & procurement', 'Requires an account', null),
           const _Capability('Operations & analytics', 'Requires an account', null),
-          const _Capability('Guest planning drafts', 'Planned (Phase 4)', null),
+          const _Capability('Guest planning drafts', 'Coming soon', null),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: () => context.go(ExperienceRoutes.planEvent),
