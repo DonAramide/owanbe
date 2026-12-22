@@ -52,21 +52,21 @@ void main() {
       },
     );
     expect(email, 'attendee@owanbe.dev');
-    expect(sentRedirect, 'http://localhost:3000/auth/recovery');
+    expect(sentRedirect, 'http://localhost:3000/#/auth/recovery');
   });
 
   test('web recovery redirect uses the current origin', () {
     expect(
       PasswordRecovery.webRedirect('http://localhost:3000'),
-      'http://localhost:3000/auth/recovery',
+      'http://localhost:3000/#/auth/recovery',
     );
     expect(
       PasswordRecovery.webRedirect('https://dev.owanbe.com/'),
-      'https://dev.owanbe.com/auth/recovery',
+      'https://dev.owanbe.com/#/auth/recovery',
     );
     expect(
       PasswordRecovery.redirectTo(isWeb: true, webOrigin: 'http://localhost:3000'),
-      'http://localhost:3000/auth/recovery',
+      'http://localhost:3000/#/auth/recovery',
     );
   });
 

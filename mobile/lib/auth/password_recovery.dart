@@ -17,14 +17,14 @@ abstract final class PasswordRecovery {
   static const minPasswordLength = 6;
 
   /// Web recovery URL for the current origin, for example
-  /// `http://localhost:3000/auth/recovery`.
+  /// `http://localhost:3000/#/auth/recovery` (hash routing, matching the SPA).
   static String? webRedirect(String origin) {
     final trimmed = origin.trim();
     if (trimmed.isEmpty) return null;
     final base = trimmed.endsWith('/')
         ? trimmed.substring(0, trimmed.length - 1)
         : trimmed;
-    return '$base${ExperienceRoutes.passwordRecovery}';
+    return '$base/#${ExperienceRoutes.passwordRecovery}';
   }
 
   static String redirectTo({required bool isWeb, required String webOrigin}) {
