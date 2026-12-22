@@ -159,7 +159,7 @@ RecoveryRedirectDecision passwordRecoveryRedirect({
       hasAuthSession ? ExperienceRoutes.hub : ExperienceRoutes.auth,
     );
   }
-  if (!hasAuthSession && location == ExperienceRoutes.forgotPassword) {
+  if (location == ExperienceRoutes.forgotPassword) {
     return const RecoveryRedirectDecision.allow();
   }
   return const RecoveryRedirectDecision.defer();
