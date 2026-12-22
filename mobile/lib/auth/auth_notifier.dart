@@ -38,6 +38,13 @@ class AuthNotifier extends Notifier<AuthSession?> {
   bool _portalHandoffInProgress = false;
   bool _signOutInProgress = false;
 
+  String? _webEmailRedirectTo() {
+    if (!kIsWeb) return null;
+    final origin = Uri.base.origin.trim();
+    if (origin.isEmpty) return null;
+    return '$origin/#/auth';
+  }
+
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
   @override  AuthSession? build() {
@@ -346,6 +353,7 @@ class AuthNotifier extends Notifier<AuthSession?> {
         email: email.trim(),
         password: password.trim(),
         data: {'display_name': displayName.trim()},
+        emailRedirectTo: _webEmailRedirectTo(),
       );
       if (res.session == null) {
         throw StateError('Account created — check your email to verify, then sign in.');
@@ -626,7 +634,7 @@ class AuthNotifier extends Notifier<AuthSession?> {
         'display_name': displayName.trim(),
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
       },
-      emailRedirectTo: Uri.base.origin.isEmpty ? null : Uri.base.origin,
+      emailRedirectTo: _webEmailRedirectTo(),
     );
     if (res.session == null) {
       throw StateError(
@@ -660,6 +668,7 @@ class AuthNotifier extends Notifier<AuthSession?> {
       email: email.trim(),
       password: password,
       data: {'display_name': displayName.trim()},
+      emailRedirectTo: _webEmailRedirectTo(),
     );
     final session = res.session;
     if (session == null) {
