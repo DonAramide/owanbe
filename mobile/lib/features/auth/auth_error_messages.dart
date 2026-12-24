@@ -111,16 +111,15 @@ AuthErrorMessage formatAuthError(
         title: isSignUp ? 'Could not create account' : 'Invalid email or password',
         body: isSignUp
             ? 'We could not create an account with these credentials.'
-            : 'Supabase rejected these credentials (${error.message}).',
+            : 'The email or password you entered is incorrect.',
         steps: isSignUp
             ? const [
                 'Try a different email or a stronger password.',
                 'If you already have an account, switch to Sign in.',
               ]
             : const [
-                'Check for typos — password is 123456 for dev accounts.',
-                'Hot restart the app (press R in flutter run), then try again.',
-                'Dev: attendee@owanbe.dev / 123456',
+                'Double-check your email address and password for typos.',
+                'Use Forgot password? below if you need to reset your password.',
               ],
       );
     }
